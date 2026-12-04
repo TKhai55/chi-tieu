@@ -1,0 +1,69 @@
+rules_version = '2';
+// Pasted into Firebase console → Firestore → Rules (kept here for reference).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    // Writing needs a verified email (Google accounts always are).
+    function canWrite(uid) {
+      return isOwner(uid) && request.auth.token.email_verified == true;
+    }
+
+    // Everything except transactions: one document, only the app's known fields
+    // (each value encrypted on the device; older plain values are still accepted).
+    match /users/{uid}/meta/data {
+      allow read: if isOwner(uid);
+      allow delete: if canWrite(uid);
+      allow create, update: if canWrite(uid)
+        && request.resource.data.keys().hasOnly(
+          ['version', 'sources', 'subcategories', 'settings', 'budget', 'templates', 'recurring', 'events', 'goals']);
+    }
+
+    // The account's data key, wrapped with the user's data password (end-to-end encryption).
+    match /users/{uid}/meta/vault {
+      allow read: if isOwner(uid);
+      allow delete: if canWrite(uid);
+      allow create, update: if canWrite(uid)
+        && request.resource.data.keys().hasOnly(['v', 'id', 'salt', 'iterations', 'wrapped'])
+        && request.resource.data.wrapped is string
+        && request.resource.data.salt is string
+        && request.resource.data.iterations is int;
+    }
+
+    // One document per transaction, named by its id. A deletion leaves a tombstone
+    // ({id, deleted, updatedAt}) so devices that only read recent changes see it.
+    // updatedAt, when present, must be the server's time (it orders those reads).
+    match /users/{uid}/transactions/{id} {
+      function stampOk() {
+        return !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time;
+      }
+      function isTombstone() {
+        return request.resource.data.get('deleted', false) == true
+          && request.resource.data.keys().hasOnly(['id', 'deleted', 'updatedAt']);
+      }
+      // Encrypted on the device: only id, order and the sealed content.
+      function isSealed() {
+        return request.resource.data.keys().hasOnly(['id', 'order', 'enc', 'updatedAt'])
+          && request.resource.data.order is number
+          && request.resource.data.enc is string
+          && request.resource.data.enc.size() < 20000;
+      }
+      // Older plain documents (before encryption).
+      function isTransaction() {
+        return request.resource.data.amount is number
+          && request.resource.data.amount > 0
+          && request.resource.data.order is number
+          && request.resource.data.type in ['expense', 'income', 'transfer'];
+      }
+      allow read: if isOwner(uid);
+      allow delete: if canWrite(uid);
+      allow create, update: if canWrite(uid)
+        && request.resource.data.id == id
+        && stampOk()
+        && (isTombstone() || isSealed() || isTransaction());
+    }
+
+    // Nothing else can be stored.
+  }
+}

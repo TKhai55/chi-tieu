@@ -1,0 +1,18 @@
+# Reminder notifications (see worker.js). Deploy: npx wrangler@4 deploy -c push/wrangler.toml
+name = "chi-tieu-push"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# 08:00 in Vietnam (UTC+7).
+[triggers]
+crons = ["0 1 * * *"]
+
+[vars]
+# Change both for your own copy: the app's address, and your Firebase project (only ID tokens
+# of its users may register devices).
+APP_ORIGIN = "https://expense-app-62o.pages.dev"
+FIREBASE_PROJECT_ID = "chi-tieu-25061"
+
+[[kv_namespaces]]
+binding = "PUSH"
+id = "97e27be6af0b415aa290bc23608bf4ea"

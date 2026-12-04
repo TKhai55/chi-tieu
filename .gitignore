@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+.DS_Store
+*.log
+coverage/
+
+# Exported backups hold real personal data
+chi-tieu-sao-luu-*.json
+
+# Wrangler cache (push Worker)
+.wrangler/
