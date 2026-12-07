@@ -157,6 +157,17 @@ try {
     await shot('week', theme, ['.summary-sticky']);
     await shot('todo', theme, ['.due-card']);
     await shot('quick', theme, ['.quick-bar']);
+    const quickText = (text) =>
+      js(`(() => {
+        const input = document.querySelector('.quick-entry input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+    await quickText('cà phê 45k momo');
+    await sleep(300);
+    await shot('quick-entry', theme, ['.quick-entry']);
+    await quickText('');
     // A day showing its limit and a row tagged as not day-to-day spending.
     await js(`[...document.querySelectorAll('.day-group')].find((g) => g.querySelector('.daily-tag')).id = 'guide-day'; true`);
     await shot('day', theme, ['#guide-day']);

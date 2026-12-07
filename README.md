@@ -4,18 +4,25 @@ App ghi chép chi tiêu cá nhân bằng tiếng Việt, chạy trên web và c�
 Android, máy tính. Miễn phí, không quảng cáo; có thể chỉ dùng trên máy, hoặc đăng nhập để đồng bộ
 giữa nhiều máy với **dữ liệu được mã hoá đầu-cuối**.
 
+*English summary: [below](#english).*
+
 ## Tính năng
 
 - **Giao dịch:** chi, thu, chuyển giữa các tài khoản (tiền mặt, ngân hàng, ví điện tử, tiết kiệm,
   đầu tư, thẻ tín dụng, ví trả sau); bàn phím tính tiền; mẫu nhanh một chạm; tìm kiếm không dấu.
+- **Gõ nhanh:** "cà phê 45k momo", "lương 25tr vcb", "phở 60k hôm qua" hoặc dán tin nhắn biến động số dư;
+  app đoán danh mục theo cách bạn từng ghi.
+- **Ngoại tệ** khi đi nước ngoài (nhớ tỉ giá), **nhập từ Excel / CSV / Google Sheets**.
 - **Kỳ lương:** chia theo ngày nhận lương (tự lùi khi rơi vào cuối tuần, lễ, Tết); xem theo kỳ, tuần,
   tháng, năm hoặc khoảng tuỳ chọn.
 - **Budget theo tiền đang có:** "tuần này còn tiêu được bao nhiêu", mức tiêu từng ngày (ngày vượt hiện
   đỏ), khoản sắp chi, khoản định kỳ, nhóm cố định / linh hoạt / ngoài budget.
 - **Thẻ tín dụng:** hạn mức, ngày sao kê, hạn trả, phí ví trả sau, nhắc nạp tiền vào tài khoản trả thẻ.
 - **Vay nợ:** cho vay, đi vay, chia bill, người khác trả hộ, tiền lãi, xoá nợ, nhắc hẹn trả.
-- **Sự kiện / chuyến đi, mục tiêu tiết kiệm, thống kê, tổng kết cuối kỳ, xuất Excel (CSV).**
-- **Thông báo** vào giờ tự chọn (trả thẻ, định kỳ, lương, nợ, sổ tiết kiệm đáo hạn), nội dung được mã hoá trên máy.
+- **Sự kiện / chuyến đi, mục tiêu tiết kiệm, thống kê, tổng kết cuối kỳ và cuối năm, xuất Excel (CSV).**
+- **Thông báo** vào giờ tự chọn (trả thẻ, định kỳ, lương, nợ, sổ tiết kiệm đáo hạn, tiền tiêu tuần mới, sắp
+  vượt budget), nội dung được mã hoá trên máy.
+- **Vàng:** ghi số chỉ trong tài khoản đầu tư, cập nhật giá để biết lãi / lỗ.
 - **Trả góp thẻ tín dụng** (chia theo kỳ sao kê, phí góp tự ghi) và **sổ tiết kiệm có kỳ hạn** (nhắc đáo hạn, tính lãi).
 - Chạy offline, sao lưu / khôi phục bằng file JSON.
 
@@ -104,6 +111,23 @@ npm run preview    # chạy bản build ở http://localhost:4173
 - Đồng bộ chỉ đọc phần thay đổi (mốc thời gian máy chủ + dấu xoá), đọc toàn bộ mỗi tuần một lần, để nằm
   trong hạn mức miễn phí của Firestore.
 - File sao lưu (`chi-tieu-sao-luu-*.json`) chứa dữ liệu thật và đã được git bỏ qua.
+
+## English
+
+**Chi tiêu** ("spending") is a personal expense tracker built for Vietnam: the interface is Vietnamese only,
+amounts are in VND, pay periods follow the salary day (moved off weekends, holidays and Tết), and quick
+entry understands Vietnamese shorthand ("cà phê 45k momo") and Vietnamese bank balance messages.
+
+- **Try it:** <https://expense-app-62o.pages.dev>. No account needed; data stays on your device.
+- **Features:** expenses, income and transfers across accounts, credit cards (statements, due dates,
+  instalments), debts and bill splitting, a weekly "money left" budget, goals, trips, stats, year review,
+  gold holdings, foreign currency, Excel / CSV import and export, reminders by push notification.
+- **Privacy:** optional sync through Firebase with **end-to-end encryption** (AES-GCM 256, key wrapped by a
+  user password with PBKDF2-SHA256, 600,000 rounds); the server only stores ciphertext. Notification texts
+  are encrypted on the device too.
+- **Self-hosting** is free (Firebase Spark, Cloudflare Pages and Workers free tiers, no credit card). Follow
+  *Tự host* above: the steps, file names and commands are the same in any language.
+- **Stack:** Vite, React, TypeScript, Vitest; no UI or chart libraries.
 
 ## Giấy phép
 
