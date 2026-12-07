@@ -15,12 +15,14 @@ giữa nhiều máy với **dữ liệu được mã hoá đầu-cuối**.
 - **Thẻ tín dụng:** hạn mức, ngày sao kê, hạn trả, phí ví trả sau, nhắc nạp tiền vào tài khoản trả thẻ.
 - **Vay nợ:** cho vay, đi vay, chia bill, người khác trả hộ, tiền lãi, xoá nợ, nhắc hẹn trả.
 - **Sự kiện / chuyến đi, mục tiêu tiết kiệm, thống kê, tổng kết cuối kỳ, xuất Excel (CSV).**
-- **Thông báo** lúc 8h sáng (trả thẻ, định kỳ, lương, nợ), nội dung được mã hoá trên máy.
+- **Thông báo** vào giờ tự chọn (trả thẻ, định kỳ, lương, nợ, sổ tiết kiệm đáo hạn), nội dung được mã hoá trên máy.
+- **Trả góp thẻ tín dụng** (chia theo kỳ sao kê, phí góp tự ghi) và **sổ tiết kiệm có kỳ hạn** (nhắc đáo hạn, tính lãi).
 - Chạy offline, sao lưu / khôi phục bằng file JSON.
 
 ## Dùng thử
 
 <https://expense-app-62o.pages.dev> — dùng ngay không cần tài khoản, dữ liệu chỉ nằm trên máy của bạn.
+Hướng dẫn cài từng bước (gửi cho người mới dùng): <https://expense-app-62o.pages.dev/cai-dat>.
 
 ## Dùng thế nào
 
@@ -96,6 +98,8 @@ npm run preview    # chạy bản build ở http://localhost:4173
 - Thử trên điện thoại cùng Wi-Fi: `npm run dev -- --host`. Chế độ offline và cài như app cần HTTPS
   (bản đã deploy).
 - Icon tạo bằng `node scripts/generate-icons.mjs`.
+- Ảnh trong trang Hướng dẫn (`public/guide/`) chụp tự động từ app với dữ liệu mẫu: chạy `npm run dev` rồi
+  `node scripts/guide-shots.mjs` (cần Google Chrome). Chạy lại khi giao diện đổi.
 - `public/_headers`: trang và service worker không bị cache lâu, nên bản mới có ngay ở lần mở sau.
 - Đồng bộ chỉ đọc phần thay đổi (mốc thời gian máy chủ + dấu xoá), đọc toàn bộ mỗi tuần một lần, để nằm
   trong hạn mức miễn phí của Firestore.

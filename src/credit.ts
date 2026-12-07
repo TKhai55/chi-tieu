@@ -1,4 +1,6 @@
 import { accountBalances, realBalance } from './balances';
+import { todayISO } from './dates';
+import { unbilledInstallments } from './installments';
 import { cardPayMode, isCredit } from './sources';
 import type { AppData, Source } from './types';
 
@@ -51,9 +53,17 @@ export function heldForCards(data: AppData, accountId: string): number {
  * How much an account is short of what the cards it pays owe, both as the bank sees them
  * (automatic payments not made yet still sit in the account). 0 when it has enough.
  */
-export function paymentShortfall(data: AppData, accountId: string): number {
-  const owed = cardsPaidFrom(data, accountId).reduce((sum, card) => sum + cardUsage(data, card).used, 0);
+export function paymentShortfall(data: AppData, accountId: string, today: string = todayISO()): number {
+  const owed = billedOwed(data, accountId, today);
   return Math.max(owed - Math.max(realBalance(data, accountId), 0), 0);
+}
+
+/** What the cards paid from an account owe, instalment parts not billed yet left out. */
+function billedOwed(data: AppData, accountId: string, today: string): number {
+  return cardsPaidFrom(data, accountId).reduce(
+    (sum, card) => sum + Math.max(cardUsage(data, card).used - unbilledInstallments(data, card.id, today), 0),
+    0,
+  );
 }
 
 export interface TopUpNeed {
@@ -76,7 +86,7 @@ export function topUpNeeds(data: AppData): TopUpNeed[] {
     if (cards.length === 0) continue;
     const short = paymentShortfall(data, payer.id);
     if (short <= 0) continue;
-    const owed = cards.reduce((sum, card) => sum + cardUsage(data, card).used, 0);
+    const owed = billedOwed(data, payer.id, todayISO());
     needs.push({ payer, cards, owed, short, from: lastTopUpSource(data, payer.id) });
   }
   return needs;

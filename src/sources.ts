@@ -1,7 +1,7 @@
 import { MAX_AMOUNT } from './amount';
 import { ValidationError } from './errors';
 import { newId } from './id';
-import type { AppData, CardPayMode, Source, SourceKind } from './types';
+import type { AppData, CardPayMode, Source, SourceKind, TermDeposit } from './types';
 
 export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   cash: 'Tiền mặt',
@@ -27,6 +27,10 @@ export interface SourceInput {
   statementDay?: number;
   dueDay?: number;
   periodFee?: number;
+  /** Savings only. */
+  term?: TermDeposit;
+  /** Investment only: gold quantity in chỉ (the price is kept from before). */
+  gold?: { chi: number };
 }
 
 export function defaultSpendable(kind: SourceKind): boolean {
@@ -109,6 +113,18 @@ function validate(data: AppData, input: SourceInput, ignoreId?: string): SourceI
       valid.periodFee = input.periodFee;
     }
   }
+  if (input.kind === 'savings' && input.term) {
+    const { start, months, rate } = input.term;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new ValidationError('Ngày gửi không hợp lệ.');
+    if (!Number.isInteger(months) || months < 1 || months > 60) throw new ValidationError('Kỳ hạn không hợp lệ.');
+    if (!Number.isFinite(rate) || rate < 0 || rate > 30) throw new ValidationError('Lãi suất không hợp lệ.');
+    valid.term = { start, months, rate };
+  }
+  if (input.kind === 'investment' && input.gold) {
+    const { chi } = input.gold;
+    if (!Number.isFinite(chi) || chi <= 0 || chi > 100_000) throw new ValidationError('Số chỉ vàng không hợp lệ.');
+    valid.gold = { chi: Math.round(chi * 100) / 100 };
+  }
   return valid;
 }
 
@@ -132,9 +148,13 @@ export function updateSource(data: AppData, id: string, input: SourceInput): App
         statementDay: _statement,
         dueDay: _due,
         periodFee: _fee,
+        term: _term,
+        gold: previousGold,
         ...rest
       } = s;
-      return { ...rest, ...valid };
+      // The last price entered stays with a changed quantity.
+      const gold = valid.gold && { ...previousGold, ...valid.gold };
+      return { ...rest, ...valid, ...(gold ? { gold } : {}) };
     }),
     // Holding instead of transferring: drop this card's automatic payments not made yet.
     ...(valid.cardPayMode === 'reserve'

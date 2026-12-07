@@ -1,5 +1,6 @@
 import { accountBalances } from './balances';
-import { parentCategoryId } from './categories';
+import { allowance, balancePlan, categoryLimits, mondayOf, WARNING_RATIO } from './budget';
+import { categoryLabel, parentCategoryId } from './categories';
 import { topUpNeeds } from './credit';
 import { lastDebtActivity, people, STALE_DEBT_DAYS } from './debts';
 import { formatVND } from './format';
@@ -8,6 +9,7 @@ import { addDays, periodOf, shiftKey } from './periods';
 import { openOccurrences } from './recurring';
 import { isCredit } from './sources';
 import { statementInfo } from './statements';
+import { termStatus } from './termDeposits';
 import type { AppData } from './types';
 
 /** One notification on one day (sent in the morning). */
@@ -125,6 +127,18 @@ export function scheduledReminders(data: AppData, today: string): Reminder[] {
     });
   }
 
+  // Term deposits on their maturity day.
+  for (const account of data.sources) {
+    const status = termStatus(data, account, today);
+    if (!status) continue;
+    add({
+      date: status.maturity,
+      title: `Sổ tiết kiệm đáo hạn: ${account.name}`,
+      body: `Lãi khoảng ${formatVND(status.interest)}. Mở app để tái tục hoặc tất toán.`,
+      tag: `term:${account.id}:${status.maturity}`,
+    });
+  }
+
   // Debts with no agreed date: a nudge every month nothing happens.
   for (const person of people(data)) {
     const balance = balances[person.id];
@@ -143,5 +157,96 @@ export function scheduledReminders(data: AppData, today: string): Reminder[] {
     }
   }
 
+  for (const r of budgetReminders(data, today)) add(r);
+
   return list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(0, MAX_REMINDERS);
+}
+
+// ---------- Budget ----------
+
+/** This week's money in either kind of budget; null without one. */
+function weekMoney(data: AppData, day: string) {
+  return data.budget.mode === 'balance' ? balancePlan(data, day) : allowance(data, periodOf(data.settings, day), day);
+}
+
+/** The data as it stood at the end of `day`. */
+const upTo = (data: AppData, day: string): AppData => ({
+  ...data,
+  transactions: data.transactions.filter((t) => t.date <= day),
+});
+
+/**
+ * The new week's money on Monday morning, and a note the morning after the week's money or a
+ * category's limit ran low or out (once: dated the day after it happened).
+ */
+export function budgetReminders(data: AppData, today: string): Reminder[] {
+  const list: Reminder[] = [];
+  const period = periodOf(data.settings, today);
+  const week = weekMoney(data, today);
+  if (week) {
+    if (week.weekRemaining < 0) {
+      for (let day = week.weekStart; day <= today && day < week.weekEnd; day = addDays(day, 1)) {
+        const then = weekMoney(upTo(data, day), day);
+        if (!then || then.weekRemaining >= 0) continue;
+        list.push({
+          date: addDays(day, 1),
+          title: 'Tuần này đã tiêu quá',
+          body: `Quá ${formatVND(-week.weekRemaining)} so với ${formatVND(week.weekAllowance)} của tuần. Các tuần sau sẽ ít lại.`,
+          tag: `budget-week-over:${week.weekStart}`,
+        });
+        break;
+      }
+    }
+    // Next Monday, as it will be if nothing more is spent before then.
+    const monday = addDays(mondayOf(today), 7);
+    const next = periodOf(data.settings, monday).key === period.key ? weekMoney(data, monday) : null;
+    if (next && next.weekStart === monday) {
+      list.push(
+        next.weekAllowance > 0
+          ? {
+              date: monday,
+              title: `Tuần này tiêu được ${formatVND(next.weekAllowance)}`,
+              body: `Từ ${ddmm(next.weekStart)} đến ${ddmm(next.weekEnd)}. Tuần nào tiêu ít thì tuần sau được nhiều hơn.`,
+              tag: `budget-week:${monday}`,
+            }
+          : {
+              date: monday,
+              title: 'Tiền tiêu tới kỳ lương đã hết',
+              body: 'Mở app xem còn khoản nào cần giữ lại.',
+              tag: `budget-week:${monday}`,
+            },
+      );
+    }
+  }
+
+  for (const limit of categoryLimits(data, period)) {
+    if (limit.status === 'ok') continue;
+    const threshold = limit.status === 'over' ? limit.limit + 1 : limit.limit * WARNING_RATIO;
+    const spending = data.transactions
+      .filter(
+        (t) =>
+          t.type === 'expense' &&
+          t.date >= period.start &&
+          t.date <= period.end &&
+          parentCategoryId(data, t.categoryId) === limit.categoryId,
+      )
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    let sum = 0;
+    const crossed = spending.find((t) => (sum += t.amount) >= threshold)?.date;
+    if (!crossed) continue;
+    const name = categoryLabel(data, limit.categoryId);
+    list.push({
+      date: addDays(crossed, 1),
+      title:
+        limit.status === 'over'
+          ? `Vượt budget ${name}`
+          : `${name}: đã dùng ${Math.round((limit.spent / limit.limit) * 100)}% budget`,
+      body:
+        limit.status === 'over'
+          ? `Đã chi ${formatVND(limit.spent)} / ${formatVND(limit.limit)} kỳ này.`
+          : `Còn ${formatVND(limit.limit - limit.spent)} tới hết ${ddmm(period.end)}.`,
+      tag: `budget-cat:${limit.categoryId}:${period.key}`,
+    });
+  }
+  return list;
 }

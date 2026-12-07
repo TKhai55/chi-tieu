@@ -1,5 +1,6 @@
 import { MAX_AMOUNT } from './amount';
 import { categoryType } from './categories';
+import { isCurrency, toVND } from './currency';
 import { parseISODate } from './dates';
 import { ValidationError } from './errors';
 import { newId } from './id';
@@ -8,7 +9,8 @@ import type { AppData, Transaction, TransactionType } from './types';
 
 export type TransactionInput = Omit<Transaction, 'id'>;
 
-function validate(data: AppData, input: TransactionInput, previous?: Transaction): TransactionInput {
+function validate(data: AppData, raw: TransactionInput, previous?: Transaction): TransactionInput {
+  const input = withForeign(raw);
   if (!Number.isInteger(input.amount) || input.amount <= 0) {
     throw new ValidationError('Số tiền phải lớn hơn 0.');
   }
@@ -31,8 +33,8 @@ function validate(data: AppData, input: TransactionInput, previous?: Transaction
     if (input.sourceId === input.toSourceId) {
       throw new ValidationError('Tài khoản chuyển đi và nhận phải khác nhau.');
     }
-    // Events track spending; transfers are not spending.
-    const { eventId: _event, ...transfer } = input;
+    // Events track spending; transfers are not spending. Foreign amounts are for spending abroad.
+    const { eventId: _event, foreign: _foreign, ...transfer } = input;
     return { ...transfer, categoryId: '', note: input.note.trim() };
   }
 
@@ -45,10 +47,39 @@ function validate(data: AppData, input: TransactionInput, previous?: Transaction
   if (!usable(input.sourceId, previous?.sourceId)) {
     throw new ValidationError('Hãy chọn tài khoản.');
   }
-  const { toSourceId: _ignored, eventId, ...rest } = input;
+  const { toSourceId: _ignored, eventId, installment, ...rest } = input;
   // Only keep a link to an event that exists.
   const event = eventId ? data.events.find((e) => e.id === eventId) : undefined;
-  return { ...rest, ...(event ? { eventId: event.id } : {}), note: input.note.trim() };
+  return {
+    ...rest,
+    ...(event ? { eventId: event.id } : {}),
+    ...(installment ? { installment: validInstallment(data, input) } : {}),
+    note: input.note.trim(),
+  };
+}
+
+/** A foreign amount is checked and sets the VND amount (rounded at its rate). */
+function withForeign(input: TransactionInput): TransactionInput {
+  const f = input.foreign;
+  if (!f) return input;
+  if (!isCurrency(f.currency)) throw new ValidationError('Loại tiền không hợp lệ.');
+  if (!Number.isFinite(f.amount) || f.amount <= 0) throw new ValidationError('Số tiền phải lớn hơn 0.');
+  if (!Number.isFinite(f.rate) || f.rate <= 0 || f.rate > 10_000_000) throw new ValidationError('Tỉ giá không hợp lệ.');
+  const foreign = { currency: f.currency, amount: Math.round(f.amount * 100) / 100, rate: f.rate };
+  return { ...input, foreign, amount: toVND(foreign.amount, foreign.rate) };
+}
+
+/** Instalments only for card spending, 2–60 months, a whole non-negative monthly fee. */
+function validInstallment(data: AppData, input: TransactionInput): NonNullable<Transaction['installment']> {
+  const plan = input.installment!;
+  const card = data.sources.find((s) => s.id === input.sourceId);
+  if (input.type !== 'expense' || !card || (card.kind !== 'credit_card' && card.kind !== 'paylater')) {
+    throw new ValidationError('Trả góp chỉ dùng cho khoản chi bằng thẻ tín dụng hoặc ví trả sau.');
+  }
+  if (!Number.isInteger(plan.months) || plan.months < 2 || plan.months > 60) throw new ValidationError('Số kỳ trả góp không hợp lệ.');
+  const fee = plan.feePerMonth ?? 0;
+  if (!Number.isInteger(fee) || fee < 0 || fee > MAX_AMOUNT) throw new ValidationError('Phí trả góp không hợp lệ.');
+  return { months: plan.months, ...(fee > 0 ? { feePerMonth: fee } : {}), ...(plan.feesCharged ? { feesCharged: plan.feesCharged } : {}) };
 }
 
 export const CARD_TRANSFER_NOTE = 'Tự chuyển để trả thẻ';
@@ -80,7 +111,8 @@ function syncCardTransfer(data: AppData, expenseId: string, create: boolean): Ap
   const expense = data.transactions.find((t) => t.id === expenseId);
   const linkedId = linkedTransferId(expenseId);
   const existing = data.transactions.find((t) => t.id === linkedId);
-  const payment = expense ? autoCardPayment(data, expense) : null;
+  // An instalment purchase is paid part by part on statements, not by one automatic transfer.
+  const payment = expense && !(expense.installment && expense.installment.months > 1) ? autoCardPayment(data, expense) : null;
 
   if (!payment || !expense) {
     if (!existing) return data;
@@ -117,6 +149,15 @@ export function addTransaction(
   return syncCardTransfer(added, id, true);
 }
 
+/**
+ * Adds many transactions at once (importing history): each one is checked like a new one, but no
+ * automatic card payment is made, since the history already holds the real payments.
+ */
+export function importTransactions(data: AppData, inputs: (TransactionInput & { id: string })[]): AppData {
+  const added = inputs.map(({ id, ...input }) => ({ id, ...validate(data, input) }));
+  return { ...data, transactions: [...data.transactions, ...added] };
+}
+
 export function updateTransaction(data: AppData, id: string, input: TransactionInput): AppData {
   const previous = data.transactions.find((t) => t.id === id);
   if (!previous) throw new ValidationError('Không tìm thấy giao dịch.');
@@ -125,6 +166,10 @@ export function updateTransaction(data: AppData, id: string, input: TransactionI
   const keep = previous.recurringId
     ? { recurringId: previous.recurringId, recurringDate: previous.recurringDate }
     : {};
+  // Fees already recorded for an instalment plan stay counted.
+  if (valid.installment && previous.installment?.feesCharged) {
+    valid.installment = { ...valid.installment, feesCharged: previous.installment.feesCharged };
+  }
   const updated = {
     ...data,
     transactions: data.transactions.map((t) => (t.id === id ? { id, ...valid, ...keep } : t)),

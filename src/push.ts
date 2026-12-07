@@ -1,4 +1,5 @@
 import { todayISO } from './dates';
+import { inIOSBrowser } from './device';
 import { PUSH_URL, pushEnabled, VAPID_PUBLIC_KEY } from './firebaseConfig';
 import { scheduledReminders } from './reminders';
 import type { AppData } from './types';
@@ -6,6 +7,20 @@ import type { AppData } from './types';
 
 /** Set on this device while notifications are on. */
 const ENABLED_KEY = 'expense-app:push';
+/** The hour (Vietnam time) this device wants its reminders at. */
+const HOUR_KEY = 'expense-app:push-hour';
+export const DEFAULT_PUSH_HOUR = 8;
+export const PUSH_HOURS = Array.from({ length: 18 }, (_, i) => i + 5);
+
+export function pushHour(): number {
+  const h = Number(storage(HOUR_KEY));
+  return Number.isInteger(h) && h >= 0 && h <= 23 && storage(HOUR_KEY) !== null ? h : DEFAULT_PUSH_HOUR;
+}
+
+export function setPushHour(hour: number): void {
+  storage(HOUR_KEY, String(hour));
+}
+
 /** Last schedule sent, so unchanged data does not write to the Worker again. */
 const SENT_KEY = 'expense-app:push-sent';
 
@@ -75,20 +90,9 @@ function storage(key: string, value?: string | null): string | null {
   return null;
 }
 
-function isStandalone(): boolean {
-  return (
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
-
-function isIOS(): boolean {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent);
-}
-
 export function pushState(signedIn: boolean): PushState {
   // iPhone only allows notifications for the app opened from the home screen.
-  if (isIOS() && !isStandalone()) return 'needs-install';
+  if (inIOSBrowser()) return 'needs-install';
   if (!pushEnabled || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -138,7 +142,8 @@ export async function syncPush(data: AppData, token: TokenSource, force = false)
   if (!sub) return;
   const reminders = scheduledReminders(data, todayISO());
   // Compared before encrypting (each encryption differs), so unchanged data sends nothing.
-  const fingerprint = await sha256Hex(JSON.stringify({ endpoint: sub.endpoint, reminders }));
+  const hour = pushHour();
+  const fingerprint = await sha256Hex(JSON.stringify({ endpoint: sub.endpoint, reminders, hour }));
   if (!force && storage(SENT_KEY) === fingerprint) return;
   const key = await reminderKey();
   const sealed = await Promise.all(
@@ -148,7 +153,7 @@ export async function syncPush(data: AppData, token: TokenSource, force = false)
     await deviceUrl(sub),
     'PUT',
     token,
-    JSON.stringify({ subscription: { endpoint: sub.endpoint }, reminders: sealed }),
+    JSON.stringify({ subscription: { endpoint: sub.endpoint }, reminders: sealed, hour }),
   );
   if (!response.ok) throw new Error(`push sync ${response.status}`);
   storage(SENT_KEY, fingerprint);

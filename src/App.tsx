@@ -1,4 +1,4 @@
-import { Banknote, ChartColumn, CloudAlert, PiggyBank, ReceiptText, Settings, Wallet, X } from 'lucide-react';
+import { Banknote, ChartColumn, CircleHelp, CloudAlert, LifeBuoy, PiggyBank, ReceiptText, Settings, Wallet, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { foldAdjustments } from './balances';
 import { syncPush } from './push';
@@ -8,17 +8,24 @@ import { todayISO } from './dates';
 import { parseEntryUrl } from './entryUrl';
 import { formatVND } from './format';
 import { applyCardFees } from './statements';
+import { applyInstallmentFees } from './installments';
 import { formatWeekdayDate, lastSalary, salaryReminder } from './payday';
 import { activeSources } from './sources';
 import { addTransaction, type TransactionInput } from './transactions';
 import type { AppData } from './types';
 import BudgetPage from './components/BudgetPage';
 import { ConflictCard, SyncIcon } from './components/CloudSettings';
-import { DataPasswordPrompt } from './components/DataPassword';
+import { DataPasswordPrompt, RecoveryCodeDialog } from './components/DataPassword';
+import Onboarding from './components/Onboarding';
+import StarterChecklist from './components/StarterChecklist';
+import { needsOnboarding } from './onboarding';
 import SettingsPage, { type SettingsScreen } from './components/SettingsPage';
+import type { GuideTopic } from './components/Guide';
 import SourcesPage from './components/SourcesPage';
 import StatsPage from './components/StatsPage';
 import TransactionsPage from './components/TransactionsPage';
+import { YearReviewBanner } from './components/YearReview';
+import type { RangeState } from './ranges';
 import { useAppData } from './useAppData';
 import { useCloud } from './useCloud';
 
@@ -61,6 +68,14 @@ function salaryPrefill(data: AppData): TransactionInput {
 const BACKUP_NUDGE_MIN_TRANSACTIONS = 10;
 const BACKUP_NUDGE_DAYS = 30;
 
+/** The guide topic each tab's "?" opens. */
+const HELP_TOPIC: Partial<Record<TabId, GuideTopic>> = {
+  transactions: 'record',
+  budget: 'budget',
+  stats: 'stats',
+  accounts: 'start',
+};
+
 /** Wait for a pause in editing before sending the reminder schedule. */
 const PUSH_SYNC_DELAY_MS = 3000;
 
@@ -68,9 +83,21 @@ export default function App() {
   const { data, setData, saveError, corruptBackupKey, loaded } = useAppData();
   const cloud = useCloud(data, setData, loaded);
   const [tab, setTab] = useState<TabId>('transactions');
+  /** Stats opened on a given range (the year-end card), instead of the one last chosen. */
+  const [statsRange, setStatsRange] = useState<RangeState | null>(null);
   // Opening Settings on a given screen (from the sync icon); the key remounts the page.
-  const [settingsScreen, setSettingsScreen] = useState<{ screen: SettingsScreen; key: number }>({ screen: 'root', key: 0 });
+  const [settingsScreen, setSettingsScreen] = useState<{ screen: SettingsScreen; key: number; topic?: GuideTopic }>({
+    screen: 'root',
+    key: 0,
+  });
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [recoveryNudgeDismissed, setRecoveryNudgeDismissed] = useState(false);
+  /** The first-run screen was left to sign in or restore; it comes back on the next open if still empty. */
+  const [onboardingDeferred, setOnboardingDeferred] = useState(false);
+  const openSettings = (screen: SettingsScreen, topic?: GuideTopic) => {
+    setSettingsScreen((s) => ({ screen, key: s.key + 1, topic }));
+    setTab('settings');
+  };
   const [salaryDismissed, setSalaryDismissed] = useState(dismissedToday);
   const [prefill, setPrefill] = useState<TransactionInput | null>(null);
   const { toast } = useDialogs();
@@ -91,6 +118,8 @@ export default function App() {
     // Balance adjustments saved before they were folded per week: fold them once.
     if (foldAdjustments(data) !== data) setData((current) => foldAdjustments(current));
     const today = todayISO();
+    // Monthly instalment fees for parts billed since the last open.
+    if (applyInstallmentFees(data, today).charged > 0) setData((current) => applyInstallmentFees(current, today).data);
     const { charged } = applyCardFees(data, today);
     if (charged.length === 0) return;
     setData((current) => applyCardFees(current, today).data);
@@ -142,6 +171,16 @@ export default function App() {
       <main className="app">
         <header className="page-header">
           <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
+          {HELP_TOPIC[tab] && (
+            <button
+              type="button"
+              className="icon-button help-button"
+              aria-label="Hướng dẫn cho trang này"
+              onClick={() => openSettings('guide', HELP_TOPIC[tab])}
+            >
+              <CircleHelp size={20} />
+            </button>
+          )}
           {cloud.user && cloud.status !== 'idle' && (
             <button
               type="button"
@@ -159,6 +198,41 @@ export default function App() {
         <ConflictCard cloud={cloud} />
         {/* On the account screen the same form is already shown in the page. */}
         <DataPasswordPrompt cloud={cloud} hidden={tab === 'settings'} />
+        <RecoveryCodeDialog cloud={cloud} />
+        {needsOnboarding(data) && !onboardingDeferred && (
+          <Onboarding
+            data={data}
+            onChange={setData}
+            onSignIn={() => {
+              setOnboardingDeferred(true);
+              openSettings('cloud');
+            }}
+            onRestore={() => {
+              setOnboardingDeferred(true);
+              openSettings('backup');
+            }}
+            onGuide={() => openSettings('guide')}
+          />
+        )}
+        {cloud.user && cloud.status === 'synced' && !cloud.hasRecovery && tab === 'transactions' && !recoveryNudgeDismissed && (
+          <div className="nudge">
+            <LifeBuoy size={20} aria-hidden="true" />
+            <span>Chưa có mã khôi phục: quên mật khẩu dữ liệu sẽ không mở lại được dữ liệu trên mây.</span>
+            <button
+              type="button"
+              className="nudge-action"
+              onClick={() => {
+                setSettingsScreen((s) => ({ screen: 'cloud', key: s.key + 1 }));
+                setTab('settings');
+              }}
+            >
+              Tạo mã
+            </button>
+            <button type="button" className="icon-button nudge-close" aria-label="Đóng" onClick={() => setRecoveryNudgeDismissed(true)}>
+              <X size={16} />
+            </button>
+          </div>
+        )}
         {saveError && <p className="message error">{saveError}</p>}
         {corruptBackupKey && (
           <p className="message error">
@@ -222,6 +296,25 @@ export default function App() {
             </button>
           </div>
         )}
+        {tab === 'transactions' && !needsOnboarding(data) && (
+          <StarterChecklist
+            data={data}
+            onChange={setData}
+            cloud={cloud}
+            onOpenAccounts={() => setTab('accounts')}
+            onOpenSettings={(screen) => openSettings(screen)}
+          />
+        )}
+        {tab === 'transactions' && (
+          <YearReviewBanner
+            data={data}
+            today={todayISO()}
+            onOpen={(year) => {
+              setStatsRange({ kind: 'year', anchor: `${year}-12-31` });
+              setTab('stats');
+            }}
+          />
+        )}
         {tab === 'transactions' && (
           <TransactionsPage
             data={data}
@@ -231,7 +324,7 @@ export default function App() {
           />
         )}
         {tab === 'budget' && <BudgetPage data={data} onChange={setData} />}
-        {tab === 'stats' && <StatsPage data={data} onChange={setData} />}
+        {tab === 'stats' && <StatsPage data={data} onChange={setData} initialRange={statsRange} />}
         {tab === 'accounts' && (
           <SourcesPage
             data={data}
@@ -249,6 +342,7 @@ export default function App() {
             onChange={setData}
             cloud={cloud}
             initialScreen={settingsScreen.screen}
+            initialTopic={settingsScreen.topic}
           />
         )}
       </main>
@@ -262,6 +356,7 @@ export default function App() {
               if (t.id === 'settings' && settingsScreen.screen !== 'root') {
                 setSettingsScreen((s) => ({ screen: 'root', key: s.key + 1 }));
               }
+              setStatsRange(null);
               setTab(t.id);
             }}
           >

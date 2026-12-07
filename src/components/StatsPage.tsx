@@ -24,10 +24,13 @@ import { useDialogs } from './Dialogs';
 import EventsSection from './EventsSection';
 import HistoryChart from './HistoryChart';
 import RangeBar from './RangeBar';
+import { YearReviewCard } from './YearReview';
 
 interface Props {
   data: AppData;
   onChange: (data: AppData) => void;
+  /** Open on this range rather than the one last chosen here. */
+  initialRange?: RangeState | null;
 }
 
 /** Last chosen range kind on this device. */
@@ -52,10 +55,10 @@ function ChangeTag({ current, previous, good }: { current: number; previous: num
   );
 }
 
-export default function StatsPage({ data, onChange }: Props) {
+export default function StatsPage({ data, onChange, initialRange }: Props) {
   const { toast } = useDialogs();
   const today = todayISO();
-  const [rangeState, setRangeState] = useState<RangeState>(() => readRangeKind(RANGE_KEY));
+  const [rangeState, setRangeState] = useState<RangeState>(() => initialRange ?? readRangeKind(RANGE_KEY));
   const chooseRange = (next: RangeState) => {
     setRangeState(next);
     saveRangeKind(RANGE_KEY, next);
@@ -133,6 +136,8 @@ export default function StatsPage({ data, onChange }: Props) {
           )}
         </div>
       </div>
+
+      {rangeState.kind === 'year' && <YearReviewCard data={data} year={rangeState.anchor.slice(0, 4)} today={today} />}
 
       {forecast && (
         <div className="card forecast">

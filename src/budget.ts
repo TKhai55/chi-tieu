@@ -57,8 +57,21 @@ export function fixedAllowance(item: FixedItem): number {
 }
 
 /** Planned amounts for a period: the recurring ones plus that period's own (which win). */
+/** Merged estimates per period, kept per budget object (asked for every transaction shown). */
+const estimateCache = new WeakMap<BudgetSettings, Map<string, Record<string, number>>>();
+
 export function estimatesFor(data: AppData, periodKey: string): Record<string, number> {
-  return { ...data.budget.fixedEstimates, ...(data.budget.periodEstimates[periodKey] ?? {}) };
+  let cache = estimateCache.get(data.budget);
+  if (!cache) {
+    cache = new Map();
+    estimateCache.set(data.budget, cache);
+  }
+  let estimates = cache.get(periodKey);
+  if (!estimates) {
+    estimates = { ...data.budget.fixedEstimates, ...(data.budget.periodEstimates[periodKey] ?? {}) };
+    cache.set(periodKey, estimates);
+  }
+  return estimates;
 }
 
 /**
@@ -328,7 +341,7 @@ export interface BalancePlan {
 }
 
 /** Why an expense is not day-to-day spending. */
-export type DailyExclusion = 'planned' | 'fixed' | 'recurring' | 'off_budget' | 'reserve' | 'write_off';
+export type DailyExclusion = 'planned' | 'fixed' | 'recurring' | 'off_budget' | 'reserve' | 'write_off' | 'installment';
 
 /**
  * Why an expense does not come out of the day-to-day (weekly) money, or null when it does.
@@ -337,6 +350,8 @@ export type DailyExclusion = 'planned' | 'fixed' | 'recurring' | 'off_budget' | 
 export function dailyExclusion(data: AppData, t: Transaction): DailyExclusion | null {
   if (t.type !== 'expense') return null;
   if (t.writeOff) return 'write_off';
+  // Paid part by part on the card's statements, not out of one day's money.
+  if (t.installment && t.installment.months > 1) return 'installment';
   if (data.budget.mode === 'balance') {
     // Balance mode counts money in spending accounts; recurring payments were held ahead.
     // Someone paying for you counts too: what you owe them comes off the money you have.
@@ -383,7 +398,7 @@ export function balancePlan(data: AppData, today: string): BalancePlan | null {
   );
   const recurringReserved = recurringDue.reduce((sum, o) => sum + o.rule.amount, 0);
   const reserved = plannedReserved + recurringReserved;
-  const { spendable } = totals(data);
+  const { spendable } = totals(data, today);
   const available = spendable - reserved;
   const weighting = dayWeighting(data, today);
   const w = weighting.weights;
@@ -473,15 +488,32 @@ function weekPlan(data: AppData, monday: string): ((date: string) => number | un
  * For each date, its limit and day-to-day spending; dates without a plan (before tracking,
  * no budget, after the expected payday) are left out.
  */
+/**
+ * Week plans depend on the whole data set; the list asks again on every render (search, menus),
+ * so they are kept for as long as the data object is the same.
+ */
+const weekPlans = new WeakMap<AppData, Map<string, ReturnType<typeof weekPlan>>>();
+
 export function dayLimits(data: AppData, dates: string[]): Map<string, DayLimit> {
-  const plans = new Map<string, ReturnType<typeof weekPlan>>();
+  let plans = weekPlans.get(data);
+  if (!plans) {
+    plans = new Map();
+    weekPlans.set(data, plans);
+  }
+  const wanted = new Set(dates);
+  // Day-to-day spending of the asked days, gathered in one pass over the transactions.
+  const spentOn = new Map<string, number>();
+  for (const t of data.transactions) {
+    if (t.type !== 'expense' || !wanted.has(t.date) || dailyExclusion(data, t) !== null) continue;
+    spentOn.set(t.date, (spentOn.get(t.date) ?? 0) + t.amount);
+  }
   const result = new Map<string, DayLimit>();
-  for (const date of new Set(dates)) {
+  for (const date of wanted) {
     const monday = mondayOf(date);
     if (!plans.has(monday)) plans.set(monday, weekPlan(data, monday));
     const limit = plans.get(monday)?.(date);
     if (limit === undefined) continue;
-    const spent = dailySpend(data, date, date);
+    const spent = spentOn.get(date) ?? 0;
     result.set(date, { limit, spent, over: spent > Math.max(limit, 0) });
   }
   return result;

@@ -1,5 +1,5 @@
 import PasswordInput from './PasswordInput';
-import { DataPasswordChange, DataPasswordGate } from './DataPassword';
+import { DataPasswordChange, DataPasswordGate, RecoveryCodeSetting } from './DataPassword';
 import { CloudCheck, CloudOff, CloudUpload, KeyRound, LogOut, MailCheck, RefreshCw, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Cloud, SyncStatus } from '../useCloud';
@@ -208,6 +208,7 @@ export default function CloudSettings({ cloud }: { cloud: Cloud }) {
           </p>
         </div>
 
+        <RecoveryCodeSetting cloud={cloud} />
         <DataPasswordChange cloud={cloud} />
 
         {user.hasGoogle && !passwordOpen && (

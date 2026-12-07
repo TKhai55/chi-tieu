@@ -910,7 +910,8 @@ button.block {
 }
 
 .summary-strip strong {
-  font-size: 0.95rem;
+  /* Narrow phones (or large system text) shrink the numbers rather than cut them. */
+  font-size: min(0.95rem, 3.8vw);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2507,8 +2508,10 @@ body.keypad-open .fab {
 }
 
 .range-totals .amount {
-  font-size: 0.85rem;
+  font-size: min(0.85rem, 3.5vw);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .one-col {
@@ -2891,4 +2894,452 @@ body.keypad-open .fab {
 .checkbox-text {
   flex: 1 1 0;
   min-width: 0;
+}
+
+.recovery-backdrop {
+  z-index: 45;
+  padding: 16px;
+}
+
+.recovery-dialog {
+  width: min(100%, 480px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.recovery-code {
+  display: block;
+  padding: 14px 10px;
+  border-radius: 12px;
+  background: var(--surface-2, color-mix(in srgb, var(--fg) 6%, transparent));
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  word-break: break-all;
+  user-select: all;
+}
+
+.recovery-missing {
+  border: 1px solid color-mix(in srgb, var(--status-warning) 60%, transparent);
+}
+
+/* ---------- First run ---------- */
+.onboarding {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.onboarding-body {
+  flex: 1;
+  overflow-y: auto;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: calc(24px + env(safe-area-inset-top)) 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.onboarding-body h1 {
+  margin: 12px 0 0;
+}
+
+.onboarding-body h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.onboarding-body > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.onboarding-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.onboarding-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+.onboarding-dots span.on {
+  width: 22px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.onboarding-accounts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onboarding-accounts .card {
+  margin: 0;
+}
+
+.onboarding-account-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.onboarding-account-head select {
+  flex: 1;
+}
+
+.onboarding-tips {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  line-height: 1.45;
+}
+
+.onboarding-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+
+.onboarding-actions button:only-child {
+  margin-left: auto;
+}
+
+.onboarding-actions .primary {
+  margin-left: auto;
+}
+
+/* ---------- Guide ---------- */
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-topic {
+  margin: 0;
+  padding: 0;
+}
+
+.guide-topic summary {
+  padding: 14px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.guide-body {
+  padding: 0 16px 14px;
+  line-height: 1.5;
+}
+
+.guide-body p,
+.guide-body ul {
+  margin: 0 0 8px;
+}
+
+.guide-body ul {
+  padding-left: 18px;
+}
+
+.guide-shot {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin: 8px auto 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+/* Whole-screen pictures: phone-sized, not page-wide. */
+.guide-shot.tall {
+  max-width: 220px;
+}
+
+.guide-search {
+  margin-bottom: 12px;
+}
+
+.guide-section {
+  margin: 14px 4px 2px;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+/* "?" sits on the right, beside the sync icon. */
+.page-header .help-button {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* ---------- New user checklist ---------- */
+.starter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.starter-head .card-title {
+  margin: 0;
+}
+
+.starter-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.starter-list li > button:first-child {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.starter-list li > button:first-child:disabled {
+  opacity: 1;
+}
+
+.starter-list button.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.starter-list button.done svg:first-child {
+  color: var(--accent);
+}
+
+.starter-list span {
+  flex: 1;
+}
+
+/* ---------- Install drawing (guide) ---------- */
+.install-picture {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin: 8px auto 4px;
+}
+
+.install-picture .ip-phone {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.install-picture .ip-bar {
+  fill: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.install-picture text {
+  text-anchor: middle;
+  fill: var(--fg);
+  font-size: 12px;
+}
+
+.install-picture .ip-num {
+  font-size: 15px;
+  font-weight: 800;
+  fill: var(--accent);
+}
+
+.install-picture .ip-label {
+  font-weight: 600;
+}
+
+.install-picture .ip-small {
+  font-size: 10px;
+  fill: var(--muted);
+}
+
+.install-picture .ip-row-on,
+.install-picture .ip-app {
+  fill: #fff;
+  font-weight: 700;
+}
+
+.install-picture .ip-row-on {
+  font-size: 11px;
+  text-anchor: start;
+  transform: translateX(-36px);
+}
+
+.install-picture .ip-app {
+  font-size: 22px;
+}
+
+.install-picture .ip-icon,
+.install-picture .ip-arrow {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.install-picture .ip-icon-on {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.install-picture .ip-plus {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.starter-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.starter-list li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.starter-mark {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+/* ---------- Import from a spreadsheet ---------- */
+
+.paste-area {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  color: var(--fg);
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  resize: vertical;
+}
+
+.import-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.import-map select {
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+
+.import-preview p {
+  margin: 4px 0;
+}
+
+.import-preview ul {
+  margin: 4px 0 12px;
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
+
+.import-preview li + li {
+  margin-top: 4px;
+}
+
+/* ---------- Year review ---------- */
+
+.year-review .card-title svg,
+.year-banner > svg {
+  color: var(--accent);
+  vertical-align: -3px;
+}
+
+.year-review ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.year-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.year-banner .link-button:first-of-type {
+  flex: 1;
+  justify-content: flex-start;
+  font-weight: 600;
+}
+
+/* ---------- Quick entry (one typed line) ---------- */
+
+.quick-entry {
+  margin-top: 12px;
+}
+
+.quick-entry-row {
+  display: flex;
+  gap: 8px;
+}
+
+.quick-entry-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.quick-entry-row .icon-button {
+  flex-shrink: 0;
+  width: 44px;
+}
+
+.quick-entry-preview {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 4px 0;
+  font-size: 0.85rem;
+}
+
+.quick-entry-preview .link-button {
+  flex-shrink: 0;
 }

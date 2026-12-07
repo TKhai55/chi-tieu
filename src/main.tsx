@@ -9,13 +9,26 @@ import { applyTheme, loadTheme } from './theme';
 // Before the first render, so the page never flashes the wrong colours.
 applyTheme(loadTheme());
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <DialogProvider>
-      <App />
-    </DialogProvider>
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+const preview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('preview') : null;
+if (import.meta.env.DEV && preview) {
+  // Screens for the guide pictures (scripts/guide-shots.mjs); removed from production builds.
+  void import('./devPreview').then(({ default: DevPreview }) =>
+    root.render(
+      <DialogProvider>
+        <DevPreview name={preview} />
+      </DialogProvider>,
+    ),
+  );
+} else {
+  root.render(
+    <StrictMode>
+      <DialogProvider>
+        <App />
+      </DialogProvider>
+    </StrictMode>,
+  );
+}
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

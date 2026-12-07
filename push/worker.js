@@ -28,6 +28,13 @@ const GOOGLE_KEYS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/secu
 const KEYS_CACHE_MS = 60 * 60 * 1000;
 
 /** Today in Vietnam (UTC+7), as YYYY-MM-DD. */
+/** The hour in Vietnam (0–23): each device picks when its reminders come (default 8). */
+export function vnHour(now = Date.now()) {
+  return new Date(now + VN_OFFSET_MS).getUTCHours();
+}
+
+export const DEFAULT_HOUR = 8;
+
 export function vnToday(now = Date.now()) {
   return new Date(now + VN_OFFSET_MS).toISOString().slice(0, 10);
 }
@@ -240,7 +247,8 @@ async function handle(request, env) {
     if (!validEndpoint(endpoint) || (await sha256Hex(endpoint)) !== id) {
       return json(request, 400, { error: 'bad subscription' }, env);
     }
-    const device = { subscription: { endpoint }, reminders: cleanReminders(body.reminders), uid, updated: Date.now() };
+    const hour = Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : DEFAULT_HOUR;
+    const device = { subscription: { endpoint }, reminders: cleanReminders(body.reminders), hour, uid, updated: Date.now() };
     await env.PUSH.put(`device:${id}`, JSON.stringify(device));
     if (!existing?.uid) await rememberDevice(env, uid, id);
     return json(request, 200, { ok: true, count: device.reminders.length }, env);
@@ -261,14 +269,15 @@ async function handle(request, env) {
 }
 
 /** Morning run: push to every device that has something due today. */
-export async function sendDue(env, today = vnToday()) {
+/** Runs every hour: pushes to the devices whose chosen hour it is and that have something due. */
+export async function sendDue(env, today = vnToday(), hour = vnHour()) {
   let cursor;
   const result = { sent: 0, removed: 0, failed: 0 };
   do {
     const page = await env.PUSH.list({ prefix: 'device:', cursor });
     for (const { name } of page.keys) {
       const device = JSON.parse((await env.PUSH.get(name)) ?? 'null');
-      if (!device || !device.reminders.some((r) => r.date === today)) continue;
+      if (!device || (device.hour ?? DEFAULT_HOUR) !== hour || !device.reminders.some((r) => r.date === today)) continue;
       const status = await sendPush(env, device.subscription).catch(() => 0);
       if (status === 404 || status === 410) {
         // The subscription is gone (app removed or notifications turned off).

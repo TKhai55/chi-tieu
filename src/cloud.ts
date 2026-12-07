@@ -68,7 +68,17 @@ import {
 } from './syncModel';
 import { forgetKey, loadKey, saveKey } from './keyStore';
 import type { AppData, Transaction } from './types';
-import { createVault, openVault, rewrapVault, seal, unseal, VAULT_ITERATIONS, type VaultDoc } from './vault';
+import {
+  addRecovery,
+  createVault,
+  openVault,
+  recoverVault,
+  rewrapVault,
+  seal,
+  unseal,
+  VAULT_ITERATIONS,
+  type VaultDoc,
+} from './vault';
 
 export interface CloudUser {
   uid: string;
@@ -660,9 +670,12 @@ export function createEngine(cb: EngineCallbacks) {
   return {
     push,
 
-    /** First data password for the account (data already in the cloud is encrypted with it). */
-    async setupDataPassword(password: string) {
-      if (!uid || vaultDoc) return;
+    /**
+     * First data password for the account (data already in the cloud is encrypted with it).
+     * Returns the recovery code, to show once.
+     */
+    async setupDataPassword(password: string): Promise<string | null> {
+      if (!uid || vaultDoc) return null;
       const id = uid;
       const created = await createVault(password, VAULT_ITERATIONS);
       const batch = writeBatch(db);
@@ -670,6 +683,35 @@ export function createEngine(cb: EngineCallbacks) {
       await batch.commit();
       vaultDoc = created.doc;
       await useKey(id, created.key);
+      return created.recoveryCode;
+    },
+
+    /** Whether the account has a recovery code (older setups may not). */
+    hasRecoveryCode(): boolean {
+      return !!vaultDoc?.recovery;
+    },
+
+    /** A new recovery code (the old one stops working); needs the data password. */
+    async createRecoveryCode(password: string): Promise<string | null> {
+      if (!uid || !vaultDoc) return null;
+      const next = await addRecovery(vaultDoc, password);
+      const batch = writeBatch(db);
+      batch.set(vaultRef(uid), next.doc);
+      await batch.commit();
+      vaultDoc = next.doc;
+      return next.recoveryCode;
+    },
+
+    /** Forgot the data password: the recovery code opens the data and sets a new password. */
+    async recoverWithCode(code: string, newPassword: string) {
+      if (!uid || !vaultDoc) return;
+      const id = uid;
+      const recovered = await recoverVault(vaultDoc, code, newPassword);
+      const batch = writeBatch(db);
+      batch.set(vaultRef(id), recovered.doc);
+      await batch.commit();
+      vaultDoc = recovered.doc;
+      await useKey(id, recovered.key);
     },
 
     /** Opens the data on this device (WrongPasswordError when it is not the password). */
@@ -691,8 +733,8 @@ export function createEngine(cb: EngineCallbacks) {
      * Forgot the data password: the cloud copy cannot be opened, so it is deleted and this
      * device's data is uploaded again under a new password.
      */
-    async resetDataPassword(newPassword: string) {
-      if (!uid) return;
+    async resetDataPassword(newPassword: string): Promise<string | null> {
+      if (!uid) return null;
       const id = uid;
       stop();
       await wipeCloud(id);
@@ -704,6 +746,7 @@ export function createEngine(cb: EngineCallbacks) {
       await batch.commit();
       vaultDoc = created.doc;
       await useKey(id, created.key);
+      return created.recoveryCode;
     },
 
     /** Proof of sign-in for the reminder Worker; null when signed out. */

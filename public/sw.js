@@ -50,6 +50,8 @@ self.addEventListener('fetch', (event) => {
   // Firebase sign-in pages (proxied by functions/[[path]].js): always live, never cached,
   // and never stored as the app page.
   if (url.pathname.startsWith('/__/')) return;
+  // The install guide for family (public/cai-dat.html) is its own page, not the app.
+  if (url.pathname.startsWith('/cai-dat')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

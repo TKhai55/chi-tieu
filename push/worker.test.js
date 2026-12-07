@@ -136,6 +136,15 @@ describe('devices', () => {
     expect(env.PUSH.store.has(`device:${id}`)).toBe(false);
   });
 
+  it('sends at the hour the device chose', async () => {
+    setup();
+    const id = await sha256Hex(APPLE);
+    await call('PUT', `/devices/${id}`, { subscription: { endpoint: APPLE }, reminders: [rem(vnToday())], hour: 20 });
+    network();
+    expect(await sendDue(env, vnToday(), 8)).toMatchObject({ sent: 0 });
+    expect(await sendDue(env, vnToday(), 20)).toMatchObject({ sent: 1 });
+  });
+
   it('keeps at most five devices per account', async () => {
     setup();
     for (let i = 0; i < 6; i++) {
@@ -153,10 +162,12 @@ describe('devices', () => {
     const today = vnToday();
     await call('PUT', `/devices/${id}`, { subscription: { endpoint: APPLE }, reminders: [rem(today, 'Y2FyZA'), rem('2099-01-01')] });
     const sent = network();
-    expect(await sendDue(env, today)).toEqual({ sent: 1, removed: 0, failed: 0 });
+    expect(await sendDue(env, today, 8)).toEqual({ sent: 1, removed: 0, failed: 0 });
+    // Another hour: nothing for this device (it kept the default 8:00).
+    expect(await sendDue(env, today, 20)).toEqual({ sent: 0, removed: 0, failed: 0 });
     expect(sent[0].url).toBe(APPLE);
     expect(sent[0].auth).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
-    expect(await sendDue(env, '2026-01-01')).toEqual({ sent: 0, removed: 0, failed: 0 });
+    expect(await sendDue(env, '2026-01-01', 8)).toEqual({ sent: 0, removed: 0, failed: 0 });
     const due = await (await call('GET', `/devices/${id}/due`, undefined, null)).json();
     expect(due.messages).toEqual([{ enc: 'Y2FyZA' }]);
   });
@@ -169,7 +180,7 @@ describe('devices', () => {
     const due = await (await call('GET', `/devices/${id}/due`, undefined, null)).json();
     expect(due.messages[0].tag).toBe('test');
     network(410);
-    expect(await sendDue(env)).toEqual({ sent: 0, removed: 1, failed: 0 });
+    expect(await sendDue(env, vnToday(), 8)).toEqual({ sent: 0, removed: 1, failed: 0 });
     expect(env.PUSH.store.has(`device:${id}`)).toBe(false);
   });
 });

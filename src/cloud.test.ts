@@ -406,4 +406,26 @@ describe('cloud sync engine', () => {
     await wait();
     expect(ids(wrong.data)).toEqual(['a1']);
   });
+
+  it('reopens the data with the recovery code and a new password', async () => {
+    const a = device(spend(createDefaultData(), 'a1'));
+    await wait();
+    const code = (await a.engine.createRecoveryCode(PASSWORD))!;
+    expect(a.engine.hasRecoveryCode()).toBe(true);
+
+    localStore.clear();
+    fake.state.phone = 'B';
+    const b = device(createDefaultData(), 'forgotten');
+    await wait();
+    expect(b.status).toBe('locked');
+    await b.engine.recoverWithCode(code, 'New pass 1!');
+    await wait();
+    expect(ids(b.data)).toEqual(['a1']);
+
+    localStore.clear();
+    fake.state.phone = 'C';
+    const c = device(createDefaultData(), 'New pass 1!');
+    await wait();
+    expect(ids(c.data)).toEqual(['a1']);
+  });
 });

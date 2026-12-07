@@ -111,7 +111,9 @@ export function splitBill(data: AppData, bill: TransactionInput, myShare: number
     throw new ValidationError('Người chia không hợp lệ.');
   }
   const note = bill.note.trim() ? `Chia bill: ${bill.note.trim()}` : 'Chia bill';
-  let next = myShare > 0 ? addTransaction(data, { ...bill, amount: myShare }) : data;
+  // My share is part of the bill in VND; the foreign amount was for the whole bill.
+  const { foreign: _foreign, ...mine } = bill;
+  let next = myShare > 0 ? addTransaction(data, { ...mine, amount: myShare }) : data;
   for (const s of others) {
     next = addTransaction(next, {
       type: 'transfer',

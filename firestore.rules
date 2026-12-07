@@ -20,12 +20,13 @@ service cloud.firestore {
           ['version', 'sources', 'subcategories', 'settings', 'budget', 'templates', 'recurring', 'events', 'goals']);
     }
 
-    // The account's data key, wrapped with the user's data password (end-to-end encryption).
+    // The account's data key, wrapped with the user's data password (end-to-end encryption)
+    // and, in `recovery`, with a random recovery code for a forgotten password.
     match /users/{uid}/meta/vault {
       allow read: if isOwner(uid);
       allow delete: if canWrite(uid);
       allow create, update: if canWrite(uid)
-        && request.resource.data.keys().hasOnly(['v', 'id', 'salt', 'iterations', 'wrapped'])
+        && request.resource.data.keys().hasOnly(['v', 'id', 'salt', 'iterations', 'wrapped', 'recovery'])
         && request.resource.data.wrapped is string
         && request.resource.data.salt is string
         && request.resource.data.iterations is int;

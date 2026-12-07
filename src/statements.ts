@@ -1,6 +1,7 @@
 import { parseISODate } from './dates';
 import { daysBetween } from './periods';
 import { isCredit } from './sources';
+import { unbilledInstallments } from './installments';
 import { addTransaction } from './transactions';
 import type { AppData, Source } from './types';
 
@@ -9,7 +10,7 @@ function pad(n: number): string {
 }
 
 /** The `day` of the month that is `offset` months from `date`'s month, clamped to its length. */
-function dayInMonth(date: string, offset: number, day: number): string {
+export function dayInMonth(date: string, offset: number, day: number): string {
   const d = parseISODate(date)!;
   const first = new Date(d.getFullYear(), d.getMonth() + offset, 1);
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -78,7 +79,8 @@ export interface StatementInfo {
 export function statementInfo(data: AppData, card: Source, today: string): StatementInfo | null {
   if (!isCredit(card.kind) || !card.statementDay) return null;
   const statementDate = lastStatementDate(card.statementDay, today);
-  const amount = Math.max(-balanceAt(data, card.id, statementDate), 0);
+  // Instalment parts come on the statement they are billed on, not all at once.
+  const amount = Math.max(-balanceAt(data, card.id, statementDate) - unbilledInstallments(data, card.id, statementDate), 0);
   let paid = 0;
   let cycleSpent = 0;
   for (const t of data.transactions) {
@@ -90,7 +92,7 @@ export function statementInfo(data: AppData, card: Source, today: string): State
   const dueDate = card.dueDay ? dueDateFor(card.dueDay, statementDate) : null;
   const remaining = Math.max(amount - paid, 0);
   const cycleEnd = dayInMonth(statementDate, 1, card.statementDay);
-  const owedNow = Math.max(-balanceAt(data, card.id, today), 0);
+  const owedNow = Math.max(-balanceAt(data, card.id, today) - unbilledInstallments(data, card.id, today), 0);
   return {
     statementDate,
     amount,

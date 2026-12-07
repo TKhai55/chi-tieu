@@ -1,7 +1,7 @@
 import { totals } from '../balances';
 import { allowance, balancePlan } from '../budget';
 import { todayISO } from '../dates';
-import { formatVND } from '../format';
+import { formatTileVND as formatVND } from '../format';
 import { periodOf } from '../periods';
 import type { AppData } from '../types';
 

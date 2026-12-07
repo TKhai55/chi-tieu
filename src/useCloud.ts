@@ -10,6 +10,10 @@ export interface CloudState {
   status: SyncStatus;
   error: string | null;
   conflict: Conflict | null;
+  /** The account has a recovery code for its data password (false: suggest making one). */
+  hasRecovery: boolean;
+  /** A recovery code just made, to show once. */
+  recoveryCode: string | null;
 }
 
 /** Signed in before (or coming back from Google): load Firebase right away. */
@@ -29,7 +33,14 @@ function shouldLoadAtStart(): boolean {
  * out) the app works from this device alone.
  */
 export function useCloud(data: AppData, setData: (data: AppData) => void, loaded: AppData) {
-  const [state, setState] = useState<CloudState>({ user: null, status: 'idle', error: null, conflict: null });
+  const [state, setState] = useState<CloudState>({
+    user: null,
+    status: 'idle',
+    error: null,
+    conflict: null,
+    hasRecovery: true,
+    recoveryCode: null,
+  });
   const engineRef = useRef<Promise<CloudEngine> | null>(null);
   const engineReady = useRef<CloudEngine | null>(null);
   const dataRef = useRef(data);
@@ -48,7 +59,13 @@ export function useCloud(data: AppData, setData: (data: AppData) => void, loaded
           setDataRef.current(next);
         },
         onUser: (user) => setState((s) => ({ ...s, user })),
-        onStatus: (status, error) => setState((s) => ({ ...s, status, error: error ?? null })),
+        onStatus: (status, error) =>
+          setState((s) => ({
+            ...s,
+            status,
+            error: error ?? null,
+            hasRecovery: status === 'synced' ? (engineReady.current?.hasRecoveryCode() ?? true) : s.hasRecovery,
+          })),
         onConflict: (conflict) => setState((s) => ({ ...s, conflict })),
       });
       engineReady.current = created;
@@ -66,7 +83,12 @@ export function useCloud(data: AppData, setData: (data: AppData) => void, loaded
     engineReady.current?.push(data);
   }, [data]);
 
-  return { ...state, engine };
+  /** Shows a new recovery code once (it is not stored anywhere readable). */
+  const showRecoveryCode = useCallback((code: string | null) => {
+    setState((s) => ({ ...s, recoveryCode: code, hasRecovery: code ? true : s.hasRecovery }));
+  }, []);
+
+  return { ...state, engine, showRecoveryCode };
 }
 
 export type Cloud = ReturnType<typeof useCloud>;

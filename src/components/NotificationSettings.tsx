@@ -1,7 +1,17 @@
 import { Bell, BellOff, Send } from 'lucide-react';
 import { useState } from 'react';
 import { todayISO } from '../dates';
-import { disablePush, enablePush, pushState, testPush, type PushState } from '../push';
+import {
+  disablePush,
+  enablePush,
+  PUSH_HOURS,
+  pushHour,
+  pushState,
+  setPushHour,
+  syncPush,
+  testPush,
+  type PushState,
+} from '../push';
 import { scheduledReminders } from '../reminders';
 import type { AppData } from '../types';
 import type { Cloud } from '../useCloud';
@@ -10,7 +20,7 @@ import { useDialogs } from './Dialogs';
 export function pushLabel(state: PushState): string {
   switch (state) {
     case 'on':
-      return 'Đang bật · 8h sáng những ngày có việc';
+      return `Đang bật · ${pushHour()}h những ngày có việc`;
     case 'denied':
       return 'Đã bị chặn trong cài đặt máy';
     case 'needs-install':
@@ -35,6 +45,7 @@ export default function NotificationSettings({ data, cloud }: { data: AppData; c
   const token = async () => (signedIn ? (await cloud.engine()).idToken() : null);
   const [state, setState] = useState(() => pushState(signedIn));
   const [busy, setBusy] = useState(false);
+  const [hour, setHour] = useState(pushHour);
   const upcoming = scheduledReminders(data, todayISO()).slice(0, 5);
 
   async function run(action: () => Promise<void>, done: string) {
@@ -58,8 +69,9 @@ export default function NotificationSettings({ data, cloud }: { data: AppData; c
     <>
       <div className="card form">
         <p className="muted">
-          Nhắc trả thẻ, nạp tiền trả thẻ, khoản định kỳ, ngày lương và hẹn trả nợ hiện thành thông báo lúc 8h
-          sáng, kể cả khi bạn không mở app. Bật riêng trên từng máy.
+          Nhắc trả thẻ, nạp tiền trả thẻ, khoản định kỳ, ngày lương, hẹn trả nợ, sổ tiết kiệm đáo hạn, số tiền tiêu
+          được mỗi tuần mới và khi sắp vượt budget hiện thành thông báo vào giờ bạn chọn, kể cả khi không mở app.
+          Bật riêng trên từng máy.
         </p>
         {state === 'needs-install' && (
           <p className="muted">
@@ -80,6 +92,27 @@ export default function NotificationSettings({ data, cloud }: { data: AppData; c
           <button type="button" className="primary" disabled={busy} onClick={() => run(() => enablePush(data, token), 'Đã bật thông báo')}>
             <Bell size={16} aria-hidden="true" /> Bật thông báo
           </button>
+        )}
+        {state === 'on' && (
+          <label>
+            Giờ nhận thông báo
+            <select
+              value={hour}
+              disabled={busy}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setHour(next);
+                setPushHour(next);
+                void run(() => syncPush(data, token, true), `Sẽ nhắc lúc ${next}h`);
+              }}
+            >
+              {PUSH_HOURS.map((h) => (
+                <option key={h} value={h}>
+                  {h}h{h < 12 ? ' sáng' : h < 18 ? ' chiều' : ' tối'}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         {state === 'on' && (
           <div className="row-actions wrap-actions">

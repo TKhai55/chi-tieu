@@ -1,4 +1,5 @@
-import { parseISODate } from './dates';
+import { parseISODate, todayISO } from './dates';
+import { unbilledInstallments } from './installments';
 import { newId } from './id';
 import { addDays, periodOf } from './periods';
 import { baseName, isSpendable } from './sources';
@@ -34,7 +35,7 @@ export interface Totals {
   lentOut: number;
 }
 
-export function totals(data: AppData): Totals {
+export function totals(data: AppData, today: string = todayISO()): Totals {
   const balances = accountBalances(data);
   let netWorth = 0;
   let spendable = 0;
@@ -42,7 +43,11 @@ export function totals(data: AppData): Totals {
   for (const source of data.sources) {
     const balance = balances[source.id];
     netWorth += balance;
-    if (isSpendable(source)) spendable += balance;
+    if (isSpendable(source)) {
+      spendable += balance;
+      // Instalment parts not billed yet are owed, but not out of this period's money.
+      if (source.kind === 'credit_card' || source.kind === 'paylater') spendable += unbilledInstallments(data, source.id, today);
+    }
     // What you owe a person is money you cannot spend; what they owe you is not in hand yet.
     else if (source.kind === 'person') {
       spendable += Math.min(balance, 0);

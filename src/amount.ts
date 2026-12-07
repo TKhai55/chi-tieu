@@ -76,3 +76,39 @@ export function pressKey(expression: string, key: string): string {
   }
   return expression;
 }
+
+/**
+ * Reads a number typed or exported in either style: "12,5", "12.50", "1.250.000", "1,250.5",
+ * "1.250,5", "-45.000 ₫", "(45,000)". A single separator followed by exactly three digits is
+ * a thousands separator ("1.250" = 1250); otherwise it is the decimal point.
+ */
+export function parseNumber(text: string): number | null {
+  let s = text.trim().replace(/[\s ₫đĐ]|VND|vnd/g, '');
+  let negative = false;
+  if (/^\(.*\)$/.test(s)) {
+    negative = true;
+    s = s.slice(1, -1);
+  }
+  if (/^[-−]/.test(s)) {
+    negative = true;
+    s = s.slice(1);
+  } else if (s.startsWith('+')) s = s.slice(1);
+  if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return null;
+  const lastDot = s.lastIndexOf('.');
+  const lastComma = s.lastIndexOf(',');
+  let decimal: '.' | ',' | null = null;
+  if (lastDot >= 0 && lastComma >= 0) decimal = lastDot > lastComma ? '.' : ',';
+  else if (lastDot >= 0 || lastComma >= 0) {
+    const sep = lastDot >= 0 ? '.' : ',';
+    const parts = s.split(sep);
+    const grouped = parts.length > 1 && parts.slice(1).every((p) => p.length === 3) && /^[1-9]\d{0,2}$/.test(parts[0]);
+    decimal = grouped ? null : parts.length === 2 ? sep : null;
+    if (!grouped && parts.length > 2) return null;
+  }
+  if (decimal && s.split(decimal).length > 2) return null;
+  const plain =
+    decimal === null ? s.replace(/[.,]/g, '') : s.split(decimal === '.' ? ',' : '.').join('').replace(decimal, '.');
+  const value = Number(plain);
+  if (!Number.isFinite(value)) return null;
+  return negative ? -value : value;
+}

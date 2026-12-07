@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hướng dẫn cài app Chi tiêu trên iPhone, Android: thêm vào màn hình chính, đăng nhập, mật khẩu dữ liệu, thông báo.">
+<link rel="icon" href="/icon-192.png">
+<title>Cài app Chi tiêu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warm, plain instructions for family, one step at a time.
+   IDEA: the printed leaflet that comes in a phone box: numbered steps, big numerals, a picture per step.
+   PICTURE: the app's own screens beside each step; a home-screen tile with the app icon up top.
+   COLOUR and TYPE: the app's teal→blue on white (deep slate at night); Be Vietnam Pro.
+   LAYOUT: one column on phones, step text + picture side by side from 760px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1318);--ink:light-dark(#121820,#e8edf3);--muted:light-dark(#5b6675,#9aa6b5);--line:light-dark(#e3e8ef,#252c36);--soft:light-dark(#f2f6f9,#171d25);--a1:#0e9f74;--a2:#0b7fbf;--warn:light-dark(#b45309,#f5b041)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--a2)}
+.hero{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;padding:clamp(28px,6vw,64px) max(5vw,16px) clamp(32px,6vw,72px)}
+.hero-in{max-width:1000px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:center}
+h1{font-size:clamp(32px,7vw,50px);line-height:1.05;margin:0 0 12px;font-weight:800;text-wrap:balance}
+.lead{font-size:18px;max-width:34em;margin:0 0 22px;opacity:.95}
+.open{display:inline-flex;align-items:center;gap:10px;background:#fff;color:#0b5e8a;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:14px;min-height:48px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.url{display:block;margin-top:10px;font-size:14px;opacity:.9;overflow-wrap:anywhere}
+.tile{width:170px;height:170px;border-radius:38px;background:rgba(255,255,255,.16);display:grid;place-items:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.tile img{width:96px;height:96px;border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.tile span{font-size:14px;font-weight:600;margin-top:-18px}
+.wrap{max-width:1000px;margin:0 auto;padding:8px max(5vw,16px) 48px}
+.note{background:var(--soft);border-radius:14px;padding:14px 16px;margin:22px 0 4px;color:var(--muted)}
+.note b{color:var(--ink)}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.step{counter-increment:s;display:grid;grid-template-columns:54px minmax(0,1fr);gap:4px 16px;padding:28px 0;border-bottom:1px solid var(--line)}
+.step::before{content:counter(s);font-size:44px;font-weight:800;line-height:1;background:linear-gradient(135deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.step h2{font-size:22px;line-height:1.25;margin:4px 0 8px;text-wrap:balance}
+.body{grid-column:2}
+.body p,.body ul{margin:0 0 10px}
+.body ul{padding-left:20px}
+.body li{margin-bottom:6px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:12px 0}
+.pair div{background:var(--soft);border-radius:14px;padding:12px 14px}
+.pair h3{font-size:15px;margin:0 0 6px}
+.pair ol{margin:0;padding-left:20px}
+figure{margin:14px 0 4px}
+figure img{display:block;width:100%;max-width:420px;height:auto;border-radius:14px;border:1px solid var(--line)}
+figure.tall img{max-width:240px}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:6px}
+.warn{border-left:4px solid var(--warn);background:var(--soft);padding:10px 14px;border-radius:0 12px 12px 0;margin:10px 0}
+.warn b{color:var(--warn)}
+kbd{font:inherit;font-weight:600;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;white-space:nowrap}
+footer{color:var(--muted);font-size:14px;margin-top:28px}
+.install{display:block;width:100%;max-width:440px;margin:6px 0 10px}
+.install .ph{fill:var(--bg);stroke:var(--line);stroke-width:1.5}.install .bar{fill:var(--soft)}
+.install text{text-anchor:middle;fill:var(--ink);font:600 12px "Be Vietnam Pro",system-ui,sans-serif}
+.install .num{font-size:15px;font-weight:800;fill:var(--a1)}.install .sm{font-size:10px;font-weight:400;fill:var(--muted)}
+.install .row{text-anchor:start;fill:#fff;font-size:11px;font-weight:700}.install .app{fill:#fff;font-size:22px;font-weight:800}
+.install .ic{fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.install .on{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.install .plus{fill:none;stroke:#fff;stroke-width:1.5}
+@media(min-width:760px){.body.split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:28px;align-items:start}.body.split figure{margin-top:0}}
+@media(max-width:600px){.hero-in{grid-template-columns:1fr}.tile{width:120px;height:120px;border-radius:28px}.tile img{width:68px;height:68px;border-radius:16px}.pair{grid-template-columns:1fr}.step{grid-template-columns:40px minmax(0,1fr)}.step::before{font-size:36px}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div>
+      <h1>Cài app Chi tiêu trong 5 phút</h1>
+      <p class="lead">Ghi chép tiền ra vào và biết ngay <b>tuần này còn tiêu được bao nhiêu</b>. Miễn phí, không quảng cáo, dữ liệu của mỗi người là riêng và được mã hoá.</p>
+      <a class="open" href="https://expense-app-62o.pages.dev">Mở app Chi tiêu →</a>
+      <span class="url">expense-app-62o.pages.dev</span>
+    </div>
+    <div class="tile" aria-hidden="true"><img src="/icon-192.png" alt=""></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="note"><b>Làm lần lượt từng bước bên dưới.</b> Chỗ nào không rõ, cứ chụp màn hình gửi người đã gửi link này cho bạn.</p>
+
+  <ol class="steps">
+    <li class="step">
+      <div class="body">
+        <h2>Thêm app vào màn hình chính</h2>
+        <p>Mở link ở trên, rồi làm theo máy của bạn. Sau đó luôn mở app bằng biểu tượng mới trên màn hình chính.</p>
+        <svg class="install" viewBox="0 0 360 170" role="img" aria-label="Safari: bấm Chia sẻ, chọn Thêm vào MH chính, biểu tượng Chi tiêu hiện trên màn hình chính">
+  <defs><linearGradient id="ga" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e9f74"/><stop offset="1" stop-color="#0b7fbf"/></linearGradient></defs>
+  <g transform="translate(6 18)"><rect width="104" height="132" rx="16" class="ph"/><rect x="8" y="92" width="88" height="32" rx="8" class="bar"/><circle cx="52" cy="108" r="13" fill="url(#ga)"/><path d="M52 101v11M47.5 105.5 52 101l4.5 4.5M46 109v6h12v-6" class="on"/><path d="M20 104l-4 4 4 4M84 104l4 4-4 4" class="ic"/><text x="52" y="22" class="num">1</text><text x="52" y="44" class="lb">Bấm</text><text x="52" y="62" class="lb">Chia sẻ</text></g>
+  <g transform="translate(128 18)"><rect width="104" height="132" rx="16" class="ph"/><text x="52" y="22" class="num">2</text><rect x="8" y="34" width="88" height="20" rx="6" class="bar"/><rect x="8" y="58" width="88" height="34" rx="8" fill="url(#ga)"/><text x="16" y="72" class="row">Thêm vào</text><text x="16" y="85" class="row">MH chính</text><rect x="80" y="66" width="10" height="10" rx="2" class="plus"/><rect x="8" y="96" width="88" height="20" rx="6" class="bar"/></g>
+  <g transform="translate(250 18)"><rect width="104" height="132" rx="16" class="ph"/><text x="52" y="22" class="num">3</text><rect x="30" y="42" width="44" height="44" rx="11" fill="url(#ga)"/><text x="52" y="71" class="app">₫</text><text x="52" y="104" class="lb">Chi tiêu</text><text x="52" y="122" class="sm">mở app từ đây</text></g>
+  <path d="M114 84h10M236 84h10" class="ic"/>
+</svg>
+        <div class="pair">
+          <div><h3>iPhone (bắt buộc dùng Safari)</h3><ol><li>Bấm nút <kbd>Chia sẻ</kbd> (ô vuông có mũi tên lên).</li><li>Kéo xuống, chọn <kbd>Thêm vào MH chính</kbd>.</li><li>Bấm <kbd>Thêm</kbd>.</li></ol></div>
+          <div><h3>Android (dùng Chrome)</h3><ol><li>Bấm <kbd>⋮</kbd> ở góc trên.</li><li>Chọn <kbd>Thêm vào màn hình chính</kbd> hoặc <kbd>Cài đặt ứng dụng</kbd>.</li><li>Bấm <kbd>Thêm</kbd>.</li></ol></div>
+        </div>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="body">
+        <h2>Trả lời 2 câu hỏi lúc mở lần đầu</h2>
+        <ul>
+          <li><b>Ngày nhận lương</b>: mỗi kỳ chi tiêu tính từ ngày này. Không có lương cố định thì chọn ngày 1.</li>
+          <li><b>Tài khoản đang có và số tiền hôm nay</b>: tiền mặt, ngân hàng, ví MoMo… Thẻ tín dụng thì nhập số đang nợ. Không cần chính xác tuyệt đối, sửa được sau.</li>
+        </ul>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="body split">
+        <div>
+          <h2>Đăng nhập để không mất dữ liệu</h2>
+          <p>Vào <kbd>Cài đặt</kbd> → <kbd>Tài khoản &amp; đồng bộ</kbd> → <b>Đăng nhập bằng Google</b>. Đổi điện thoại hay xoá app vẫn còn dữ liệu, và dùng được trên nhiều máy.</p>
+          <p>Mỗi người dùng tài khoản Google của chính mình. Dữ liệu của ai người nấy xem.</p>
+        </div>
+        <figure><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/sign-in-dark.webp"><img src="/guide/sign-in-light.webp" alt="Màn đăng nhập với nút Đăng nhập bằng Google" loading="lazy"></picture><figcaption>Màn Tài khoản &amp; đồng bộ</figcaption></figure>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="body">
+        <h2>Tạo mật khẩu dữ liệu và lưu mã khôi phục</h2>
+        <p>Sau khi đăng nhập, app hỏi <b>mật khẩu dữ liệu</b>. Dữ liệu được khoá bằng mật khẩu này trước khi lưu lên mạng, nên không ai khác đọc được.</p>
+        <ul>
+          <li>Trên iPhone: bấm vào ô mật khẩu, chọn <b>Dùng mật khẩu mạnh</b>, máy tự nhớ giúp.</li>
+          <li>Hoặc tự đặt: có chữ hoa, chữ thường, số, ký tự đặc biệt, <b>không dấu</b>. Ví dụ kiểu <kbd>Toi an pho 3 lan/tuan</kbd>.</li>
+          <li>Xong, app hiện <b>mã khôi phục</b> (dạng ABCD-EFGH-…). Bấm <kbd>Lưu / chia sẻ</kbd> để cất vào Ghi chú, hoặc chụp màn hình.</li>
+        </ul>
+        <figure class="tall"><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/data-password-dark.webp"><img src="/guide/data-password-light.webp" alt="Tạo mật khẩu dữ liệu, các điều kiện đều đạt" loading="lazy"></picture><figcaption>Tạo mật khẩu dữ liệu</figcaption></figure>
+        <figure><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/recovery-dark.webp"><img src="/guide/recovery-light.webp" alt="Mã khôi phục với nút Sao chép và Lưu / chia sẻ" loading="lazy"></picture><figcaption>Mã khôi phục: lưu lại ngay</figcaption></figure>
+        <p class="warn"><b>Quan trọng:</b> mất cả mật khẩu dữ liệu lẫn mã khôi phục thì dữ liệu trên mạng không mở lại được. Giữ hai thứ này cẩn thận.</p>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="body">
+        <h2>Bật thông báo nhắc việc</h2>
+        <p>Vào <kbd>Cài đặt</kbd> → <kbd>Thông báo</kbd> → <b>Bật thông báo</b> → <b>Cho phép</b>. App nhắc vào giờ bạn chọn (mặc định 8h sáng) những ngày có việc: trả thẻ, tiền nhà, hẹn trả nợ, nhập lương, sổ tiết kiệm đáo hạn.</p>
+        <p>iPhone cần iOS 16.4 trở lên và phải mở app từ biểu tượng ở màn hình chính.</p>
+      </div>
+    </li>
+
+    <li class="step">
+      <div class="body split">
+        <div>
+          <h2>Dùng hằng ngày</h2>
+          <ul>
+            <li>Bấm nút <kbd>+</kbd> ở góc dưới để ghi khoản chi. Gõ <kbd>45</kbd> là 45.000 đ.</li>
+            <li>Khoản hay lặp lại (cà phê, gửi xe…) lưu thành <b>mẫu nhanh</b> để ghi bằng một chạm.</li>
+            <li>Thanh trên cùng cho biết <b>tuần này còn tiêu được</b> bao nhiêu.</li>
+            <li>Ô <b>Cần xử lý</b> gom các việc cần làm: trả thẻ, định kỳ, nhắc nợ.</li>
+          </ul>
+          <figure><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/week-dark.webp"><img src="/guide/week-light.webp" alt="Thanh Có thể chi, Tuần này còn, Tuần sau" loading="lazy"></picture><figcaption>Tiền còn tiêu được tuần này</figcaption></figure>
+          <figure><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/quick-dark.webp"><img src="/guide/quick-light.webp" alt="Hàng mẫu nhanh" loading="lazy"></picture><figcaption>Mẫu nhanh: ghi một chạm</figcaption></figure>
+        </div>
+        <figure class="tall"><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/add-dark.webp"><img src="/guide/add-light.webp" alt="Form thêm giao dịch với bàn phím số" loading="lazy"></picture><figcaption>Ghi một khoản chi</figcaption></figure>
+      </div>
+    </li>
+  </ol>
+
+  <figure><picture><source media="(prefers-color-scheme: dark)" srcset="/guide/todo-dark.webp"><img src="/guide/todo-light.webp" alt="Ô Cần xử lý với các việc cần làm" loading="lazy"></picture><figcaption>Ô Cần xử lý ở tab Giao dịch (ảnh minh hoạ, số liệu mẫu)</figcaption></figure>
+
+  <footer>
+    <p>Cần xem thêm: trong app vào <kbd>Cài đặt</kbd> → <kbd>Trợ giúp</kbd> → <kbd>Hướng dẫn sử dụng</kbd>. Ảnh trong trang này dùng số liệu mẫu.</p>
+  </footer>
+</main>
+</body>
+</html>

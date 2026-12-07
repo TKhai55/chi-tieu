@@ -27,6 +27,34 @@ export interface Transaction {
   eventId?: string;
   /** A debt let go (no money moved): kept out of day-to-day spending. */
   writeOff?: boolean;
+  /** A card purchase converted to monthly instalments, billed one part per statement. */
+  installment?: Installment;
+  /** Spent or received in another currency: what was paid there and the rate used for `amount`. */
+  foreign?: ForeignAmount;
+}
+
+export interface ForeignAmount {
+  /** ISO code, e.g. JPY. */
+  currency: string;
+  /** In that currency; may have decimals (12.5 USD). */
+  amount: number;
+  /** VND for one unit; `amount` (VND) = round(foreign amount × rate). */
+  rate: number;
+}
+
+export interface TermDeposit {
+  start: string;
+  months: number;
+  /** Yearly interest rate in percent, e.g. 5.2. */
+  rate: number;
+}
+
+export interface Installment {
+  months: number;
+  /** Fixed fee billed with each part (0 or missing: none). */
+  feePerMonth?: number;
+  /** How many monthly fees were recorded already (so a deleted one is not added again). */
+  feesCharged?: number;
 }
 
 /** A trip or occasion whose spending is tracked together ("Đà Lạt 12/2026", "Tết"). */
@@ -94,6 +122,8 @@ export interface Source {
   spendable?: boolean;
   /** Hidden from pickers but kept because transactions still reference it. */
   archived?: boolean;
+  /** Savings only: a term deposit (start date, length, yearly interest in %). */
+  term?: TermDeposit;
   /** Credit card / pay-later only: the limit. */
   creditLimit?: number;
   /** Credit card / pay-later only: the account the card is paid from. */
@@ -114,6 +144,17 @@ export interface Source {
   feeCharged?: string[];
   /** Person only: the date agreed for paying back. */
   dueDate?: string;
+  /** Investment only: gold held, valued at the last price entered. */
+  gold?: GoldHolding;
+}
+
+/** Gold in an investment account; its balance follows quantity × the price last entered. */
+export interface GoldHolding {
+  /** Quantity in chỉ (10 chỉ = 1 lượng). */
+  chi: number;
+  /** Buy-back price per lượng when last updated. */
+  price?: number;
+  priceDate?: string;
 }
 
 /** User-editable second-level category under a built-in top-level one. */
@@ -139,6 +180,10 @@ export interface Settings {
   trackingStart?: string;
   /** When payday falls on a weekend or holiday, salary usually arrives: */
   paydayShift: PaydayShift;
+  /** The first-run screen was completed or skipped. */
+  onboarded?: boolean;
+  /** The "Bắt đầu" checklist: hidden for good, or items the user marked as done. */
+  starter?: { hidden?: boolean; done?: string[] };
 }
 
 export type PaydayShift = 'before' | 'after' | 'none';

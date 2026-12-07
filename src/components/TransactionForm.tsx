@@ -1,6 +1,7 @@
 import { ChevronDown, Copy, Repeat, Trash2 } from 'lucide-react';
 import { Fragment, useState, type CSSProperties, type FormEvent } from 'react';
-import { amountFromExpression } from '../amount';
+import { amountFromExpression, parseNumber } from '../amount';
+import { CURRENCIES, eventCurrency, formatRate, lastRate, toVND } from '../currency';
 import { accountBalances } from '../balances';
 import { categoriesFor, parentCategoryId } from '../categories';
 import { todayISO } from '../dates';
@@ -12,6 +13,7 @@ import { activeSources } from '../sources';
 import { lastUsed, type TransactionInput } from '../transactions';
 import type { AppData, Source, Transaction, TransactionType } from '../types';
 import AmountInput from './AmountInput';
+import { INSTALLMENT_MONTHS } from '../installments';
 import InfoTip from './InfoTip';
 import OptionalDate from './OptionalDate';
 import SplitBill, { computeSplit, type SplitResult, type SplitState } from './SplitBill';
@@ -136,10 +138,23 @@ export default function TransactionForm({
     editing ? (editing.eventId ?? '') : (filled?.eventId ?? activeEvents(data, filled?.date ?? todayISO())[0]?.id ?? ''),
   );
   const eventOptions = data.events.filter((e) => !e.closed || e.id === eventId);
+  // Spending abroad: typed in that currency with a rate; saved in VND. A trip starts in its last currency.
+  const [currency, setCurrency] = useState(
+    filled?.foreign?.currency ?? (!filled && eventId ? (eventCurrency(data, eventId) ?? '') : ''),
+  );
+  const [foreignText, setForeignText] = useState(filled?.foreign ? formatRate(filled.foreign.amount) : '');
+  const [rateText, setRateText] = useState(() => {
+    const rate = filled?.foreign?.rate ?? (currency ? lastRate(data, currency) : undefined);
+    return rate ? formatRate(rate) : '';
+  });
   const [saveTemplate, setSaveTemplate] = useState(false);
   const [splitOn, setSplitOn] = useState(false);
   const [splitState, setSplitState] = useState<SplitState>({ rows: [], includeMe: true });
   const [repeat, setRepeat] = useState<RepeatKind | ''>('');
+  // Card purchase paid in monthly instalments.
+  const [instOn, setInstOn] = useState(!!editing?.installment);
+  const [instMonths, setInstMonths] = useState(editing?.installment?.months ?? 12);
+  const [instFeeText, setInstFeeText] = useState(editing?.installment?.feePerMonth ? String(editing.installment.feePerMonth) : '');
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Lending / borrowing: the person and your own account on the other side.
@@ -158,7 +173,19 @@ export default function TransactionForm({
   const personBalance = personId && personId !== NEW_PERSON ? (accountBalances(data)[personId] ?? 0) : 0;
   const personName = persons.find((p) => p.id === personId)?.name;
 
-  const amount = amountFromExpression(amountText);
+  const foreignOn = !!currency && (kind === 'expense' || kind === 'income');
+  const foreignAmount = parseNumber(foreignText);
+  const rate = parseNumber(rateText);
+  const foreignVND = foreignAmount && foreignAmount > 0 && rate && rate > 0 ? toVND(foreignAmount, rate) : null;
+  const amount = foreignOn ? foreignVND : amountFromExpression(amountText);
+
+  function chooseCurrency(code: string) {
+    setCurrency(code);
+    const last = code ? lastRate(data, code) : undefined;
+    setRateText(last ? formatRate(last) : '');
+    // Coming back to VND keeps what was worked out.
+    if (!code && foreignVND) setAmountText(String(foreignVND));
+  }
   // Paying back more than the book shows: the rest is an old debt the app will add first.
   // Editing works the same way, read without the payment itself (fixing one saved as a loan).
   const missingDebt =
@@ -198,15 +225,22 @@ export default function TransactionForm({
   const canTemplate = !editing && kind !== 'debt';
   // An expense someone else paid for you: you owe them (their debt book is the "account").
   const paidByPerson = kind === 'expense' && (sourceId === NEW_PERSON || persons.some((p) => p.id === sourceId));
-  const canSplit = !editing && kind === 'expense' && !paidByPerson;
+  const canSplit = !editing && kind === 'expense' && !paidByPerson && !instOn;
   const showEvent = kind === 'expense' && eventOptions.length > 0;
+  const cardSource = data.sources.find((s) => s.id === sourceId);
+  const canInstall =
+    kind === 'expense' && !splitOn && !!cardSource && (cardSource.kind === 'credit_card' || cardSource.kind === 'paylater');
+  const instFee = /^0*$/.test(instFeeText) ? 0 : (amountFromExpression(instFeeText) ?? 0);
   const moreSummary = [
     showEvent && eventId ? eventOptions.find((e) => e.id === eventId)?.name : '',
     canSplit && splitOn ? 'Chia bill' : '',
+    canInstall && instOn ? `Trả góp ${instMonths} kỳ` : '',
     canRepeat && repeat ? `Lặp lại ${REPEAT_LABELS[repeat]}` : '',
     canTemplate && saveTemplate ? 'Lưu mẫu' : '',
+    foreignOn ? currency : '',
   ].filter(Boolean);
-  const hasMore = showEvent || canSplit || canRepeat || canTemplate;
+  const canForeign = kind === 'expense' || kind === 'income';
+  const hasMore = showEvent || canSplit || canRepeat || canTemplate || canInstall || canForeign;
 
   function switchKind(next: Kind) {
     if (next === kind) return;
@@ -257,6 +291,8 @@ export default function TransactionForm({
         ...(type === 'transfer' ? { toSourceId } : {}),
         note,
         ...(type === 'expense' && eventId ? { eventId } : {}),
+        ...(canInstall && instOn ? { installment: { months: instMonths, feePerMonth: instFee } } : {}),
+        ...(foreignOn ? { foreign: { currency, amount: foreignAmount ?? 0, rate: rate ?? 0 } } : {}),
       },
       {
         saveTemplate: canTemplate && saveTemplate,
@@ -280,7 +316,34 @@ export default function TransactionForm({
         ))}
       </div>
 
-      <AmountInput label="Số tiền" value={amountText} onChange={setAmountText} autoOpen={!filled} />
+      {foreignOn ? (
+        <div className="foreign-amount">
+          <div className="two-cols">
+            <label>
+              Số tiền ({currency})
+              <input
+                inputMode="decimal"
+                value={foreignText}
+                onChange={(e) => setForeignText(e.target.value)}
+                placeholder="ví dụ 12,5"
+                autoFocus={!filled}
+              />
+            </label>
+            <label>
+              Tỉ giá (1 {currency} = ? ₫)
+              <input inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} placeholder="ví dụ 25.400" />
+            </label>
+          </div>
+          <p className="muted debt-hint">
+            {foreignVND ? `= ${formatVND(foreignVND)}` : 'Nhập số tiền và tỉ giá để quy ra VND.'}
+            <button type="button" className="link-button" onClick={() => chooseCurrency('')}>
+              Nhập bằng VND
+            </button>
+          </p>
+        </div>
+      ) : (
+        <AmountInput label="Số tiền" value={amountText} onChange={setAmountText} autoOpen={!filled} />
+      )}
 
       {kind === 'debt' ? (
         <>
@@ -493,6 +556,20 @@ export default function TransactionForm({
                 </label>
               )}
 
+              {canForeign && (
+                <label>
+                  Loại tiền
+                  <select value={currency} onChange={(e) => chooseCurrency(e.target.value)}>
+                    <option value="">VND</option>
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} · {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               {canRepeat && (
                 <label>
                   Lặp lại
@@ -507,6 +584,35 @@ export default function TransactionForm({
                 </label>
               )}
 
+              {canInstall && (
+                <label className="checkbox small">
+                  <input type="checkbox" checked={instOn} onChange={(e) => setInstOn(e.target.checked)} />
+                  Trả góp (chia đều theo kỳ sao kê)
+                </label>
+              )}
+              {canInstall && instOn && (
+                <>
+                  <div className="two-cols">
+                    <label>
+                      Số kỳ
+                      <select value={instMonths} onChange={(e) => setInstMonths(Number(e.target.value))}>
+                        {INSTALLMENT_MONTHS.map((m) => (
+                          <option key={m} value={m}>
+                            {m} tháng
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <AmountInput label="Phí mỗi kỳ (nếu có)" value={instFeeText} onChange={setInstFeeText} allowZero />
+                  </div>
+                  {!!amount && (
+                    <p className="muted debt-hint">
+                      Mỗi kỳ sao kê khoảng {formatVND(Math.ceil(amount / instMonths))}
+                      {instFee > 0 ? ` + phí ${formatVND(instFee)}` : ''}; tiền tiêu chỉ bị trừ phần đã tới kỳ.
+                    </p>
+                  )}
+                </>
+              )}
               {canSplit && (
                 <label className="checkbox small">
                   <input type="checkbox" checked={splitOn} onChange={(e) => setSplitOn(e.target.checked)} />

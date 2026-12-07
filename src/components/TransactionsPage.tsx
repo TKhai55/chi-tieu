@@ -1,5 +1,5 @@
 import { BellRing, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   categoryLabel,
   EXPENSE_CATEGORIES,
@@ -12,6 +12,7 @@ import { accountBalances, transferLabel } from '../balances';
 import { isCredit, isPerson, isSpendable } from '../sources';
 import { paymentShortfall, topUpNeeds } from '../credit';
 import { balancePlan, dailyExclusion, dayLimits, newlyCrossed, type DailyExclusion } from '../budget';
+import { formatForeign } from '../currency';
 import { formatCompactVND, formatVND } from '../format';
 import { filterTransactions, sumByType, type TransactionFilter } from '../filters';
 import { IconBadge, subcategoryIcon, TRANSFER_ICON } from '../icons';
@@ -54,11 +55,14 @@ import CardDueCard from './CardDueCard';
 import DebtDueCard from './DebtDueCard';
 import DueCard from './DueCard';
 import QuickBar from './QuickBar';
+import QuickEntry from './QuickEntry';
 import RangeBar from './RangeBar';
 import { readRangeKind, resolveRange, saveRangeKind, type RangeState } from '../ranges';
 import SummaryStrip from './SummaryStrip';
 import SwipeRow from './SwipeRow';
 import TopUpCard from './TopUpCard';
+import TermDueCard from './TermDueCard';
+import { maturingDeposits, renewDeposit, settleDeposit } from '../termDeposits';
 import PeriodSummaryCard from './PeriodSummaryCard';
 import { periodSummary } from '../periodSummary';
 import TransactionForm, { NEW_PERSON, REPEAT_LABELS, type SubmitOptions } from './TransactionForm';
@@ -89,7 +93,11 @@ const EXCLUSION_TAGS: Record<DailyExclusion, string> = {
   off_budget: 'ngoài budget',
   reserve: 'từ dự phòng',
   write_off: 'xoá nợ',
+  installment: 'trả góp',
 };
+
+/** Days listed at a time in long ranges. */
+const DAY_PAGE = 40;
 
 /** Last chosen range kind on this device (a UI preference, not part of the backed-up data). */
 const RANGE_KEY = 'expense-app:transactions-view';
@@ -282,6 +290,25 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
     }
   }
 
+  /** A typed line, as understood: recorded at once, with undo. */
+  function recordQuick(input: TransactionInput) {
+    try {
+      const id = newId();
+      const next = addTransaction(data, input, id);
+      onChange(next);
+      if (!noteCardPayment(next, input)) {
+        toast({
+          text: `Đã ghi ${categoryLabel(data, input.categoryId)} ${formatVND(input.amount)}`,
+          actionLabel: 'Hoàn tác',
+          onAction: () => onChange((current) => deleteTransaction(current, id)),
+        });
+      }
+    } catch (e) {
+      if (e instanceof ValidationError) toast(e.message);
+      else throw e;
+    }
+  }
+
   async function handleDelete(transaction: Transaction) {
     const ok = await confirm({
       title: 'Xoá giao dịch này?',
@@ -332,6 +359,37 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
     setQuery('');
   }
 
+  const sourceName = (id: string) => data.sources.find((s) => s.id === id)?.name ?? '?';
+  const due = useMemo(() => dueOccurrences(data, todayISO()), [data]);
+  // Worked out again only when the data, range or filters change (not on every keystroke elsewhere).
+  const visible = useMemo(
+    () => filterTransactions(data, { ...filters, query, range: resolveRange(data.settings, range) ?? undefined }),
+    [data, filters, query, range],
+  );
+  const { income, expense } = useMemo(() => sumByType(visible), [visible]);
+  const groups = useMemo(() => groupByDate(sortNewestFirst(visible)), [visible]);
+  // Long ranges ("Tất cả", a year) list days a page at a time, so the page stays quick.
+  const [dayCount, setDayCount] = useState(DAY_PAGE);
+  useEffect(() => setDayCount(DAY_PAGE), [range, filters, query]);
+  const shownGroups = groups.slice(0, dayCount);
+  // Days whose day-to-day spending went over that day's share of the week (only the days shown).
+  const limits = useMemo(() => dayLimits(data, shownGroups.map((g) => g.date)), [data, groups, dayCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filtering = activeFilterCount > 0 || query.trim() !== '';
+
+  // Agreed payback dates coming up, then debts with no date left alone for a month.
+  const debtDue = useMemo(
+    () => [
+      ...debtReminders(data, todayISO()),
+      ...staleDebts(data, todayISO()).map((r) => ({ person: r.person, balance: r.balance, daysLeft: 0, staleDays: r.days })),
+    ],
+    [data],
+  );
+  const cardDue = useMemo(() => paymentReminders(data, todayISO()), [data]);
+  const topUps = useMemo(() => topUpNeeds(data), [data]);
+  const deposits = useMemo(() => maturingDeposits(data, todayISO()), [data]);
+  const summary = useMemo(() => periodSummary(data, todayISO()), [data]);
+
+  // The form replaces the list (after every hook above, which must always run).
   if (form.mode !== 'closed') {
     const editing = form.mode === 'edit' ? form.transaction : undefined;
     return (
@@ -372,28 +430,6 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
     );
   }
 
-  const sourceName = (id: string) => data.sources.find((s) => s.id === id)?.name ?? '?';
-  const due = dueOccurrences(data, todayISO());
-  const visible = filterTransactions(data, {
-    ...filters,
-    query,
-    range: resolveRange(data.settings, range) ?? undefined,
-  });
-  const { income, expense } = sumByType(visible);
-  const groups = groupByDate(sortNewestFirst(visible));
-  // Days whose day-to-day spending went over that day's share of the week.
-  const limits = dayLimits(data, groups.map((g) => g.date));
-  const filtering = activeFilterCount > 0 || query.trim() !== '';
-
-  // Agreed payback dates coming up, then debts with no date left alone for a month.
-  const debtDue = [
-    ...debtReminders(data, todayISO()),
-    ...staleDebts(data, todayISO()).map((r) => ({ person: r.person, balance: r.balance, daysLeft: 0, staleDays: r.days })),
-  ];
-  const cardDue = paymentReminders(data, todayISO());
-  const topUps = topUpNeeds(data);
-  const summary = periodSummary(data, todayISO());
-
   return (
     <section>
       <div className="summary-sticky">
@@ -402,10 +438,10 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
 
       {summary && <PeriodSummaryCard data={data} summary={summary} />}
 
-      {(debtDue.length > 0 || cardDue.length > 0 || topUps.length > 0 || due.length > 0) && (
+      {(debtDue.length > 0 || cardDue.length > 0 || topUps.length > 0 || deposits.length > 0 || due.length > 0) && (
         <div className="card due-card">
           <h3 className="card-title">
-            <BellRing size={18} aria-hidden="true" /> Cần xử lý ({debtDue.length + cardDue.length + topUps.length + due.length})
+            <BellRing size={18} aria-hidden="true" /> Cần xử lý ({debtDue.length + cardDue.length + topUps.length + deposits.length + due.length})
           </h3>
           <DebtDueCard
             reminders={debtDue}
@@ -424,6 +460,34 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
                   sourceId: balance > 0 ? person.id : (own?.id ?? ''),
                   toSourceId: balance > 0 ? (own?.id ?? '') : person.id,
                   note: balance > 0 ? `${person.name} trả nợ` : `Trả nợ ${person.name}`,
+                },
+              });
+            }}
+          />
+
+          <TermDueCard
+            deposits={deposits}
+            onRenew={(d) => {
+              onChange((current) => renewDeposit(current, d.account.id, todayISO()));
+              toast(`Đã tái tục ${d.account.name}, lãi ${formatVND(d.interest)} cộng vào sổ`);
+            }}
+            onSettle={(d) => {
+              onChange((current) => settleDeposit(current, d.account.id, todayISO()));
+              // Then move the money out (where to is the user's choice).
+              const to =
+                data.sources.find((s) => !s.archived && s.kind === 'bank' && isSpendable(s)) ??
+                data.sources.find((s) => !s.archived && isSpendable(s) && !isCredit(s.kind));
+              setError(null);
+              setForm({
+                mode: 'add',
+                prefill: {
+                  type: 'transfer',
+                  amount: d.principal + d.interest,
+                  date: todayISO(),
+                  categoryId: '',
+                  sourceId: d.account.id,
+                  toSourceId: to?.id ?? '',
+                  note: `Tất toán ${d.account.name}`,
                 },
               });
             }}
@@ -639,6 +703,15 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
         <Plus size={28} aria-hidden="true" />
       </button>
 
+      <QuickEntry
+        data={data}
+        onRecord={recordQuick}
+        onEdit={(input) => {
+          setError(null);
+          setForm({ mode: 'add', prefill: input });
+        }}
+      />
+
       <QuickBar
         data={data}
         onUse={recordTemplate}
@@ -661,7 +734,7 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
         </p>
       )}
 
-      {groups.map((group) => {
+      {shownGroups.map((group) => {
         const day = sumByType(group.items);
         const limit = limits.get(group.date);
         return (
@@ -710,6 +783,8 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
                             : sourceName(t.sourceId)}
                           {t.type === 'expense' && isPerson({ kind: data.sources.find((s) => s.id === t.sourceId)?.kind ?? 'cash' }) && ' trả hộ'}
                           {t.note && ` · ${t.note}`}
+                          {t.foreign && ` · ${formatForeign(t.foreign)}`}
+                          {t.installment && t.installment.months > 1 && ` · góp ${t.installment.months} kỳ`}
                           {t.eventId && ` · ${data.events.find((e) => e.id === t.eventId)?.name ?? ''}`}
                           {t.pending && <span className="pending-tag">chờ chuyển</span>}
                         </div>
@@ -726,6 +801,11 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
           </div>
         );
       })}
+      {groups.length > shownGroups.length && (
+        <button type="button" className="block ghost more-days" onClick={() => setDayCount((n) => n + DAY_PAGE)}>
+          Xem thêm {Math.min(DAY_PAGE, groups.length - shownGroups.length)} ngày (còn {groups.length - shownGroups.length})
+        </button>
+      )}
     </section>
   );
 }

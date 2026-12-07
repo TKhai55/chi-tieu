@@ -40,8 +40,18 @@ export function stableStringify(value: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
+const sameValue = (x: unknown, y: unknown) => x === y || stableStringify(x) === stableStringify(y);
+
+/**
+ * Same content. Data is changed by copying, so untouched parts keep their identity: comparing
+ * those by reference first avoids serialising thousands of transactions on every change.
+ */
 export function sameData(a: AppData, b: AppData): boolean {
-  return stableStringify(a) === stableStringify(b);
+  if (a === b) return true;
+  if (!META_KEYS.every((key) => sameValue(a[key], b[key]))) return false;
+  if (a.transactions === b.transactions) return true;
+  if (a.transactions.length !== b.transactions.length) return false;
+  return a.transactions.every((t, i) => sameValue(t, b.transactions[i]));
 }
 
 export function isEmptyDiff(diff: DataDiff): boolean {
@@ -95,7 +105,7 @@ export function assignOrders(list: Transaction[], known: Map<string, number>): M
 export function diffData(base: AppData, next: AppData, known: Map<string, number>): { diff: DataDiff; orders: Map<string, number> } {
   const meta: MetaFields = {};
   for (const key of META_KEYS) {
-    if (stableStringify(base[key]) !== stableStringify(next[key])) meta[key] = next[key];
+    if (!sameValue(base[key], next[key])) meta[key] = next[key];
   }
   const orders = assignOrders(next.transactions, known);
   const before = new Map(base.transactions.map((t) => [t.id, t]));
@@ -103,7 +113,7 @@ export function diffData(base: AppData, next: AppData, known: Map<string, number
   for (const t of next.transactions) {
     const old = before.get(t.id);
     const order = orders.get(t.id)!;
-    if (!old || known.get(t.id) !== order || stableStringify(old) !== stableStringify(t)) upserts.push({ ...t, order });
+    if (!old || known.get(t.id) !== order || !sameValue(old, t)) upserts.push({ ...t, order });
   }
   const ids = new Set(next.transactions.map((t) => t.id));
   const removes = base.transactions.filter((t) => !ids.has(t.id)).map((t) => t.id);

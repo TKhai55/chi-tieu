@@ -3,9 +3,9 @@ name = "chi-tieu-push"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
-# 08:00 in Vietnam (UTC+7).
+# Every hour: each device gets its reminders at the hour it chose (08:00 Vietnam by default).
 [triggers]
-crons = ["0 1 * * *"]
+crons = ["0 * * * *"]
 
 [vars]
 # Change both for your own copy: the app's address, and your Firebase project (only ID tokens

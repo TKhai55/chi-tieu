@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpen,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -25,10 +26,12 @@ import { ACCENTS, loadTheme, saveTheme, type ThemeMode, type ThemePrefs } from '
 import type { AppData, PaydayShift } from '../types';
 import type { Cloud } from '../useCloud';
 import CloudSettings, { syncLabel } from './CloudSettings';
+import Guide, { type GuideTopic } from './Guide';
 import NotificationSettings, { pushLabel } from './NotificationSettings';
 import { pushState } from '../push';
 import { cloudEnabled } from '../firebaseConfig';
 import BackupCard from './BackupCard';
+import ImportCard from './ImportCard';
 import CategoriesPage from './CategoriesPage';
 import { useDialogs } from './Dialogs';
 import InfoTip from './InfoTip';
@@ -40,7 +43,7 @@ interface Props {
   onChange: (data: AppData) => void;
 }
 
-type Screen = 'root' | 'cloud' | 'notifications' | 'period' | 'categories' | 'templates' | 'recurring' | 'backup' | 'reset';
+type Screen = 'root' | 'guide' | 'cloud' | 'notifications' | 'period' | 'categories' | 'templates' | 'recurring' | 'backup' | 'reset';
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -237,13 +240,14 @@ function ResetCard({ data, onChange }: Props) {
 }
 
 const TITLES: Record<Exclude<Screen, 'root'>, string> = {
+  guide: 'Hướng dẫn sử dụng',
   cloud: 'Tài khoản & đồng bộ',
   notifications: 'Thông báo',
   period: 'Kỳ lương & ngày lương',
   categories: 'Danh mục',
   templates: 'Mẫu nhanh',
   recurring: 'Định kỳ',
-  backup: 'Sao lưu & khôi phục',
+  backup: 'Sao lưu, khôi phục, nhập Excel',
   reset: 'Bắt đầu lại',
 };
 
@@ -254,7 +258,8 @@ export default function SettingsPage({
   onChange,
   cloud,
   initialScreen = 'root',
-}: Props & { cloud: Cloud; initialScreen?: Screen }) {
+  initialTopic,
+}: Props & { cloud: Cloud; initialScreen?: Screen; initialTopic?: GuideTopic }) {
   const [screen, setScreen] = useState<Screen>(initialScreen);
 
   if (screen !== 'root') {
@@ -264,13 +269,19 @@ export default function SettingsPage({
           <ChevronLeft size={20} aria-hidden="true" /> Cài đặt
         </button>
         <h2>{TITLES[screen]}</h2>
+        {screen === 'guide' && <Guide focus={initialTopic} />}
         {screen === 'cloud' && <CloudSettings cloud={cloud} />}
         {screen === 'notifications' && <NotificationSettings data={data} cloud={cloud} />}
         {screen === 'period' && <PeriodSettings data={data} onChange={onChange} />}
         {screen === 'categories' && <CategoriesPage data={data} onChange={onChange} />}
         {screen === 'templates' && <TemplatesSettings data={data} onChange={onChange} />}
         {screen === 'recurring' && <RecurringSettings data={data} onChange={onChange} />}
-        {screen === 'backup' && <BackupCard data={data} onChange={onChange} synced={!!cloud.user} />}
+        {screen === 'backup' && (
+          <>
+            <BackupCard data={data} onChange={onChange} synced={!!cloud.user} />
+            <ImportCard data={data} onChange={onChange} />
+          </>
+        )}
         {screen === 'reset' && <ResetCard data={data} onChange={onChange} />}
       </section>
     );
@@ -368,6 +379,18 @@ export default function SettingsPage({
             title={TITLES.reset}
             subtitle="Xoá dữ liệu nhập thử"
             onClick={() => setScreen('reset')}
+          />
+        </ul>
+      </section>
+      <section>
+        <h2>Trợ giúp</h2>
+        <ul className="settings-list">
+          <SettingsRow
+            icon={BookOpen}
+            color="#27ae60"
+            title={TITLES.guide}
+            subtitle="Ghi giao dịch, budget tuần, thẻ, vay nợ, đồng bộ…"
+            onClick={() => setScreen('guide')}
           />
         </ul>
       </section>

@@ -15,6 +15,37 @@ export interface VaultDoc {
   iterations: number;
   /** IV + data key encrypted with the password key, base64url. */
   wrapped: string;
+  /** The same data key wrapped with the recovery code (for a forgotten password). */
+  recovery?: { salt: string; iterations: number; wrapped: string };
+}
+
+/** The recovery code is random (~99 bits), so fewer rounds are enough. */
+export const RECOVERY_ITERATIONS = 100_000;
+/** No 0/O, 1/I/L: easy to copy by hand. */
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const RECOVERY_LENGTH = 20;
+
+export class WrongRecoveryCodeError extends Error {
+  constructor() {
+    super('Sai mã khôi phục.');
+  }
+}
+
+/** A new random code, shown as ABCD-EFGH-JKMN-PQRS-TUVW. */
+export function newRecoveryCode(): string {
+  const chars: string[] = [];
+  while (chars.length < RECOVERY_LENGTH) {
+    // Rejection sampling keeps every character equally likely.
+    for (const b of crypto.getRandomValues(new Uint8Array(32))) {
+      if (b < 248 && chars.length < RECOVERY_LENGTH) chars.push(RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]);
+    }
+  }
+  return chars.join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+
+/** Typed codes: case, spaces and dashes do not matter. */
+export function normalizeRecoveryCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 export const VAULT_ITERATIONS = 600_000;
@@ -94,6 +125,12 @@ async function wrap(raw: Uint8Array<ArrayBuffer>, id: string, password: string, 
   return { v: 1, id, salt: toBase64url(salt), iterations, wrapped };
 }
 
+async function wrapRecovery(raw: Uint8Array<ArrayBuffer>, code: string): Promise<NonNullable<VaultDoc['recovery']>> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await passwordKey(normalizeRecoveryCode(code), salt, RECOVERY_ITERATIONS);
+  return { salt: toBase64url(salt), iterations: RECOVERY_ITERATIONS, wrapped: await encryptBytes(key, raw) };
+}
+
 async function unwrap(doc: VaultDoc, password: string): Promise<Uint8Array<ArrayBuffer>> {
   const key = await passwordKey(password, fromBase64url(doc.salt), doc.iterations);
   try {
@@ -103,15 +140,41 @@ async function unwrap(doc: VaultDoc, password: string): Promise<Uint8Array<Array
   }
 }
 
-/** A new data key, wrapped with `password`. */
+/** A new data key, wrapped with `password` and with a new recovery code (shown once). */
 export async function createVault(
   password: string,
   iterations = VAULT_ITERATIONS,
-): Promise<{ doc: VaultDoc; key: CryptoKey }> {
+): Promise<{ doc: VaultDoc; key: CryptoKey; recoveryCode: string }> {
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const id = toBase64url(crypto.getRandomValues(new Uint8Array(9)));
-  const doc = await wrap(raw, id, password, iterations);
-  return { doc, key: await importDataKey(raw) };
+  const recoveryCode = newRecoveryCode();
+  const doc = { ...(await wrap(raw, id, password, iterations)), recovery: await wrapRecovery(raw, recoveryCode) };
+  return { doc, key: await importDataKey(raw), recoveryCode };
+}
+
+/** A new recovery code for an existing vault (the old one stops working). */
+export async function addRecovery(doc: VaultDoc, password: string): Promise<{ doc: VaultDoc; recoveryCode: string }> {
+  const raw = await unwrap(doc, password);
+  const recoveryCode = newRecoveryCode();
+  return { doc: { ...doc, recovery: await wrapRecovery(raw, recoveryCode) }, recoveryCode };
+}
+
+/** Forgot the password: the recovery code opens the data key, which gets a new password. */
+export async function recoverVault(
+  doc: VaultDoc,
+  code: string,
+  newPassword: string,
+): Promise<{ doc: VaultDoc; key: CryptoKey }> {
+  if (!doc.recovery) throw new WrongRecoveryCodeError();
+  const key = await passwordKey(normalizeRecoveryCode(code), fromBase64url(doc.recovery.salt), doc.recovery.iterations);
+  let raw: Uint8Array<ArrayBuffer>;
+  try {
+    raw = await decryptBytes(key, doc.recovery.wrapped);
+  } catch {
+    throw new WrongRecoveryCodeError();
+  }
+  const next = { ...(await wrap(raw, doc.id, newPassword, doc.iterations)), recovery: doc.recovery };
+  return { doc: next, key: await importDataKey(raw) };
 }
 
 /** The data key, if `password` is right (WrongPasswordError otherwise). */
@@ -121,7 +184,8 @@ export async function openVault(doc: VaultDoc, password: string): Promise<Crypto
 
 /** The same data key wrapped with a new password. */
 export async function rewrapVault(doc: VaultDoc, oldPassword: string, newPassword: string): Promise<VaultDoc> {
-  return wrap(await unwrap(doc, oldPassword), doc.id, newPassword, doc.iterations);
+  const next = await wrap(await unwrap(doc, oldPassword), doc.id, newPassword, doc.iterations);
+  return doc.recovery ? { ...next, recovery: doc.recovery } : next;
 }
 
 /** Any JSON value, encrypted to a short string. */

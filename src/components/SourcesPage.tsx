@@ -1,6 +1,7 @@
-import { Check, CreditCard, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, Coins, CreditCard, ExternalLink, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { amountFromExpression } from '../amount';
+import { amountFromExpression, parseNumber } from '../amount';
+import { GOLD_PRICE_URL, goldValue, parseGoldPrice, updateGoldPrice } from '../gold';
 import {
   accountBalances,
   adjustBalance,
@@ -12,9 +13,12 @@ import {
 } from '../balances';
 import { cardUsage, heldForCards, markCardTransfersDone } from '../credit';
 import { dueDateFor, lastStatementDate, REMIND_DAYS, statementInfo } from '../statements';
+import { unbilledInstallments } from '../installments';
+import { maturityDate, TERM_MONTHS, termInterest, termStatus } from '../termDeposits';
 import { todayISO } from '../dates';
 import { ValidationError } from '../errors';
 import { formatVND } from '../format';
+import { formatWeekdayDate } from '../payday';
 import { IconBadge, sourceKindIcon } from '../icons';
 import {
   cardPayMode,
@@ -103,9 +107,15 @@ function SourceForm({
   const [dueDay, setDueDay] = useState(initial.dueDay ?? 0);
   const [feeText, setFeeText] = useState(initial.periodFee ? String(initial.periodFee) : '');
   const fee = /^0*$/.test(feeText) ? 0 : amountFromExpression(feeText);
-  const payers = data.sources.filter(
-    (s) => !s.archived && !isCredit(s.kind) && s.kind !== 'person' && s.id !== selfId,
-  );
+  // Savings: a term deposit.
+  const [termOn, setTermOn] = useState(!!initial.term);
+  const [termStart, setTermStart] = useState(initial.term?.start ?? todayISO());
+  const [termMonths, setTermMonths] = useState(initial.term?.months ?? 6);
+  const [rateText, setRateText] = useState(initial.term ? String(initial.term.rate).replace('.', ',') : '');
+  // Investment: gold held, in chỉ.
+  const [goldText, setGoldText] = useState(initial.gold ? String(initial.gold.chi).replace('.', ',') : '');
+  const rate = Number(rateText.replace(',', '.'));
+  const payers = data.sources.filter((s) => !s.archived && !isCredit(s.kind) && s.kind !== 'person' && s.id !== selfId);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -113,8 +123,7 @@ function SourceForm({
       name,
       kind,
       // NaN fails validation and shows an error instead of silently saving 0.
-      openingBalance:
-        balance === null ? Number.NaN : isCredit(kind) && !surplus ? -balance : balance,
+      openingBalance: balance === null ? Number.NaN : isCredit(kind) && !surplus ? -balance : balance,
       spendable,
       ...(isCredit(kind)
         ? {
@@ -125,6 +134,10 @@ function SourceForm({
             dueDay,
             periodFee: fee === null ? Number.NaN : fee,
           }
+        : {}),
+      ...(kind === 'investment' && goldText.trim() ? { gold: { chi: parseNumber(goldText) ?? Number.NaN } } : {}),
+      ...(kind === 'savings' && termOn
+        ? { term: { start: termStart, months: termMonths, rate: rateText.trim() ? rate : Number.NaN } }
         : {}),
     });
   }
@@ -165,6 +178,65 @@ function SourceForm({
         onChange={setBalanceText}
         allowZero
       />
+      {kind === 'investment' && (
+        <label>
+          <span>
+            Vàng đang giữ (chỉ, không bắt buộc)
+            <InfoTip>
+              1 lượng (cây) = 10 chỉ. Có số chỉ thì bấm vào tài khoản → Cập nhật giá vàng để số dư theo giá mới. Mua thêm
+              vàng: ghi chuyển tiền vào tài khoản này rồi sửa số chỉ.
+            </InfoTip>
+          </span>
+          <input inputMode="decimal" value={goldText} onChange={(e) => setGoldText(e.target.value)} placeholder="ví dụ 2 hoặc 0,5" />
+        </label>
+      )}
+      {kind === 'savings' && (
+        <>
+          <label className="checkbox">
+            <input type="checkbox" checked={termOn} onChange={(e) => setTermOn(e.target.checked)} />
+            <span className="checkbox-text">Gửi có kỳ hạn (nhắc khi đáo hạn, tự tính lãi)</span>
+          </label>
+          {termOn && (
+            <>
+              <div className="two-cols">
+                <label>
+                  Ngày gửi
+                  <input
+                    type="date"
+                    value={termStart}
+                    onChange={(e) => e.target.value && setTermStart(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Kỳ hạn
+                  <select value={termMonths} onChange={(e) => setTermMonths(Number(e.target.value))}>
+                    {TERM_MONTHS.map((m) => (
+                      <option key={m} value={m}>
+                        {m} tháng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                Lãi suất (%/năm)
+                <input
+                  inputMode="decimal"
+                  placeholder="Ví dụ 5,2"
+                  value={rateText}
+                  onChange={(e) => setRateText(e.target.value)}
+                />
+              </label>
+              {rateText.trim() && Number.isFinite(rate) && (
+                <p className="muted form-note">
+                  Đáo hạn {formatWeekdayDate(maturityDate({ start: termStart, months: termMonths, rate }))}, lãi khoảng{' '}
+                  {formatVND(termInterest(balance ?? 0, { start: termStart, months: termMonths, rate }))}.
+                </p>
+              )}
+            </>
+          )}
+        </>
+      )}
       {isCredit(kind) && (
         <>
           <AmountInput label="Hạn mức (không bắt buộc)" value={limitText} onChange={setLimitText} allowZero />
@@ -172,9 +244,8 @@ function SourceForm({
             <span>
               Trả thẻ bằng tài khoản
               <InfoTip>
-                Tài khoản bạn dùng để trả thẻ này, ví dụ MoMo (Túi Thần Tài) hoặc ngân hàng. Mỗi lần quẹt
-                thẻ, app sẽ trừ hoặc giữ tiền ở tài khoản đó theo cách bạn chọn bên dưới, để biết đã có
-                tiền trả thẻ.
+                Tài khoản bạn dùng để trả thẻ này, ví dụ MoMo (Túi Thần Tài) hoặc ngân hàng. Mỗi lần quẹt thẻ, app sẽ
+                trừ hoặc giữ tiền ở tài khoản đó theo cách bạn chọn bên dưới, để biết đã có tiền trả thẻ.
               </InfoTip>
             </span>
             <select value={payerId} onChange={(e) => setPayerId(e.target.value)}>
@@ -200,11 +271,7 @@ function SourceForm({
             </label>
             <label>
               Hạn thanh toán
-              <select
-                value={dueDay}
-                disabled={!statementDay}
-                onChange={(e) => setDueDay(Number(e.target.value))}
-              >
+              <select value={dueDay} disabled={!statementDay} onChange={(e) => setDueDay(Number(e.target.value))}>
                 <option value={0}>Chưa đặt</option>
                 {DAYS_OF_MONTH.map((d) => (
                   <option key={d} value={d}>
@@ -233,10 +300,9 @@ function SourceForm({
               <span>
                 Mỗi lần quẹt thẻ
                 <InfoTip>
-                  Chỉ giữ chỗ: tiền vẫn nằm trong tài khoản đó (khớp số dư ngân hàng) nhưng hiện "giữ trả
-                  thẻ"; tới hạn bạn ghi Chuyển tiền sang thẻ (nút "Trả ngay"). Tự chuyển tiền: mỗi lần quẹt,
-                  app ghi luôn một lần chuyển sang thẻ, đánh dấu "chờ chuyển" cho tới khi bạn bấm "Đã
-                  chuyển".
+                  Chỉ giữ chỗ: tiền vẫn nằm trong tài khoản đó (khớp số dư ngân hàng) nhưng hiện "giữ trả thẻ"; tới hạn
+                  bạn ghi Chuyển tiền sang thẻ (nút "Trả ngay"). Tự chuyển tiền: mỗi lần quẹt, app ghi luôn một lần
+                  chuyển sang thẻ, đánh dấu "chờ chuyển" cho tới khi bạn bấm "Đã chuyển".
                 </InfoTip>
               </span>
               <select value={payMode} onChange={(e) => setPayMode(e.target.value as CardPayMode)}>
@@ -258,9 +324,9 @@ function SourceForm({
         />
         Dùng để chi tiêu
         <InfoTip>
-          Tắt cho tài khoản chỉ để dự phòng hoặc tiết kiệm: tiền trong đó không tính vào "Có thể chi".
-          Nếu dự phòng nằm chung một tài khoản ngân hàng, hãy tạo thêm tài khoản tên kiểu "VCB – Dự
-          phòng"; app sẽ hiện tổng gộp để đối chiếu. Thẻ tín dụng nên để bật.
+          Tắt cho tài khoản chỉ để dự phòng hoặc tiết kiệm: tiền trong đó không tính vào "Có thể chi". Nếu dự phòng nằm
+          chung một tài khoản ngân hàng, hãy tạo thêm tài khoản tên kiểu "VCB – Dự phòng"; app sẽ hiện tổng gộp để đối
+          chiếu. Thẻ tín dụng nên để bật.
         </InfoTip>
       </label>
       <div className="row-actions">
@@ -280,6 +346,7 @@ function SourceForm({
 function SourceInfo({ data, source, balance }: { data: AppData; source: Source; balance: number }) {
   const usage = isCredit(source.kind) ? cardUsage(data, source) : null;
   const statement = usage ? statementInfo(data, source, todayISO()) : null;
+  const installmentLeft = usage ? unbilledInstallments(data, source.id, todayISO()) : 0;
   const statementTone =
     !statement || statement.remaining === 0
       ? 'muted'
@@ -293,6 +360,7 @@ function SourceInfo({ data, source, balance }: { data: AppData; source: Source; 
   // Rows with extra lines put the amount next to the name so the lines get the full width.
   const stacked = !!usage || held > 0 || waiting > 0;
   const amount = <div className={`amount ${balance < 0 ? 'negative' : ''}`}>{formatVND(balance)}</div>;
+  const term = termStatus(data, source, todayISO());
   const kindLine = [
     SOURCE_KIND_LABELS[source.kind] !== source.name && !usage ? SOURCE_KIND_LABELS[source.kind] : '',
     !isSpendable(source) && source.kind !== 'savings' && source.kind !== 'investment' ? 'Dự phòng, không tiêu' : '',
@@ -312,6 +380,20 @@ function SourceInfo({ data, source, balance }: { data: AppData; source: Source; 
           <div>{source.name}</div>
         )}
         {kindLine && <div className="muted wrap">{kindLine}</div>}
+        {term && (
+          <div className={`card-line ${term.daysLeft <= 3 ? 'text-warning' : 'muted'}`}>
+            Kỳ hạn {source.term!.months} tháng · {String(source.term!.rate).replace('.', ',')}%/năm · đáo hạn{' '}
+            {ddmm(term.maturity)}/{term.maturity.slice(0, 4)} · lãi ~{formatVND(term.interest)}
+          </div>
+        )}
+        {source.gold && (
+          <div className="muted card-line">
+            Vàng {String(source.gold.chi).replace('.', ',')} chỉ
+            {source.gold.price
+              ? ` · ${formatVND(source.gold.price)}/lượng (${ddmm(source.gold.priceDate ?? '')})`
+              : ' · chưa nhập giá'}
+          </div>
+        )}
         {usage && (
           <div className="muted card-line">
             {usage.surplus > 0 ? `Đang dư ${formatVND(usage.surplus)}` : `Đã dùng ${formatVND(usage.used)}`}
@@ -337,6 +419,9 @@ function SourceInfo({ data, source, balance }: { data: AppData; source: Source; 
             {statement.cycleOwed > 0 && statement.cycleDueDate && ` · hạn ${ddmm(statement.cycleDueDate)}`}
           </div>
         )}
+        {usage && installmentLeft > 0 && (
+          <div className="muted card-line">Trả góp chưa tới kỳ {formatVND(installmentLeft)} (chưa tính vào sao kê)</div>
+        )}
         {usage && usage.toTransfer > 0 && (
           <div className="card-line text-warning">
             Chờ chuyển {formatVND(usage.toTransfer)} từ {usage.payer?.name ?? 'tài khoản trả thẻ'}
@@ -348,9 +433,7 @@ function SourceInfo({ data, source, balance }: { data: AppData; source: Source; 
             <span className={balance - held < 0 ? 'text-danger' : ''}>{formatVND(balance - held)}</span>
           </div>
         )}
-        {waiting > 0 && (
-          <div className="card-line text-warning">Cần chuyển {formatVND(waiting)} sang thẻ</div>
-        )}
+        {waiting > 0 && <div className="card-line text-warning">Cần chuyển {formatVND(waiting)} sang thẻ</div>}
       </div>
       {!stacked && amount}
     </>
@@ -401,8 +484,8 @@ function AdjustForm({
             : fresh
               ? 'Tài khoản chưa có giao dịch nên app sửa thẳng số dư ban đầu, không ghi khoản thu/chi nào.'
               : difference > 0
-              ? `Chênh +${formatVND(difference)}: sẽ ghi khoản thu "Lãi & lợi nhuận".`
-              : `Chênh −${formatVND(-difference)}: sẽ ghi khoản chi "Khác".`}
+                ? `Chênh +${formatVND(difference)}: sẽ ghi khoản thu "Lãi & lợi nhuận".`
+                : `Chênh −${formatVND(-difference)}: sẽ ghi khoản chi "Khác".`}
         </p>
       )}
       <div className="row-actions">
@@ -417,7 +500,62 @@ function AdjustForm({
   );
 }
 
-type Selection = { id: string; mode: 'menu' | 'edit' | 'adjust' } | null;
+function GoldPriceForm({
+  chi,
+  currentBalance,
+  onSubmit,
+  onCancel,
+}: {
+  chi: number;
+  currentBalance: number;
+  onSubmit: (pricePerLuong: number) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState('');
+  const price = parseGoldPrice(text);
+  const value = price === null ? null : goldValue(chi, price);
+  const difference = value === null ? null : value - currentBalance;
+  return (
+    <form
+      className="form inset"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (price !== null) onSubmit(price);
+      }}
+    >
+      <label>
+        Giá mua vào 1 lượng hôm nay
+        <input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="ví dụ 152.000.000 hoặc 152tr" autoFocus />
+      </label>
+      <p className="muted">
+        Giá tiệm mua lại của bạn (cột Mua vào), vàng nhẫn hay vàng miếng theo loại bạn giữ.{' '}
+        <a href={GOLD_PRICE_URL} target="_blank" rel="noreferrer" className="link-button">
+          Xem giá SJC <ExternalLink size={13} aria-hidden="true" />
+        </a>
+      </p>
+      {value !== null && difference !== null && (
+        <p className="muted">
+          {String(chi).replace('.', ',')} chỉ = <strong>{formatVND(value)}</strong>
+          {difference === 0
+            ? ', khớp số dư hiện tại.'
+            : difference > 0
+              ? `: lãi ${formatVND(difference)} so với số dư hiện tại (ghi khoản thu "Lãi & lợi nhuận").`
+              : `: lỗ ${formatVND(-difference)} so với số dư hiện tại (ghi khoản chi "Khác").`}
+        </p>
+      )}
+      <div className="row-actions">
+        <button type="submit" className="primary" disabled={price === null}>
+          Cập nhật
+        </button>
+        <button type="button" onClick={onCancel}>
+          Huỷ
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type Selection = { id: string; mode: 'menu' | 'edit' | 'adjust' | 'gold' } | null;
 
 export default function SourcesPage({ data, onChange, onStartTransaction }: Props) {
   const { confirm, toast } = useDialogs();
@@ -441,9 +579,7 @@ export default function SourcesPage({ data, onChange, onStartTransaction }: Prop
   }
 
   async function handleRemove(source: Source) {
-    const willArchive = data.transactions.some(
-      (t) => t.sourceId === source.id || t.toSourceId === source.id,
-    );
+    const willArchive = data.transactions.some((t) => t.sourceId === source.id || t.toSourceId === source.id);
     const ok = await confirm({
       title: willArchive ? `Ẩn tài khoản "${source.name}"?` : `Xoá tài khoản "${source.name}"?`,
       message: willArchive
@@ -528,9 +664,7 @@ export default function SourcesPage({ data, onChange, onStartTransaction }: Prop
                     date: todayISO(),
                     categoryId: '',
                     sourceId:
-                      source.paymentSourceId ??
-                      data.sources.find((s) => !s.archived && s.kind === 'bank')?.id ??
-                      '',
+                      source.paymentSourceId ?? data.sources.find((s) => !s.archived && s.kind === 'bank')?.id ?? '',
                     toSourceId: source.id,
                     note: onStatement
                       ? `Trả sao kê ${ddmm(statement.statementDate)}`
@@ -543,6 +677,11 @@ export default function SourcesPage({ data, onChange, onStartTransaction }: Prop
                 <CreditCard size={16} aria-hidden="true" /> Trả thẻ
               </button>
             )}
+            {source.gold && (
+              <button type="button" className="primary" onClick={() => setSelected({ id: source.id, mode: 'gold' })}>
+                <Coins size={16} aria-hidden="true" /> Cập nhật giá vàng
+              </button>
+            )}
             <button type="button" onClick={() => setSelected({ id: source.id, mode: 'adjust' })}>
               <RefreshCw size={16} aria-hidden="true" /> Cập nhật số dư thực tế
             </button>
@@ -553,6 +692,19 @@ export default function SourcesPage({ data, onChange, onStartTransaction }: Prop
               <Trash2 size={16} aria-hidden="true" /> Xoá
             </button>
           </div>
+        )}
+        {mode === 'gold' && source.gold && (
+          <GoldPriceForm
+            chi={source.gold.chi}
+            currentBalance={realBalance(data, source.id)}
+            onSubmit={(price) => {
+              if (apply(() => updateGoldPrice(data, source.id, price, todayISO()))) {
+                setSelected(null);
+                toast(`Đã cập nhật giá vàng "${source.name}"`);
+              }
+            }}
+            onCancel={() => setSelected(null)}
+          />
         )}
         {mode === 'adjust' && (
           <AdjustForm
@@ -614,7 +766,6 @@ export default function SourcesPage({ data, onChange, onStartTransaction }: Prop
           </div>
         ),
       )}
-
 
       {adding ? (
         <div className="card">

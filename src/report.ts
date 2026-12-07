@@ -8,7 +8,7 @@ const TYPE_LABELS: Record<Transaction['type'], string> = {
   transfer: 'Chuyển tiền',
 };
 
-const HEADER = ['Ngày', 'Loại', 'Danh mục', 'Danh mục con', 'Số tiền', 'Tài khoản', 'Đến tài khoản', 'Ghi chú', 'Sự kiện'];
+const HEADER = ['Ngày', 'Loại', 'Danh mục', 'Danh mục con', 'Số tiền', 'Tài khoản', 'Đến tài khoản', 'Ghi chú', 'Sự kiện', 'Ngoại tệ', 'Số tiền ngoại tệ', 'Tỉ giá'];
 
 function cell(value: string | number): string {
   if (typeof value === 'number') return String(value);
@@ -35,6 +35,9 @@ export function transactionsCsv(data: AppData, transactions: Transaction[]): str
         sourceName(t.toSourceId),
         t.note,
         data.events.find((e) => e.id === t.eventId)?.name ?? '',
+        t.foreign?.currency ?? '',
+        t.foreign ? t.foreign.amount : '',
+        t.foreign ? t.foreign.rate : '',
       ]
         .map(cell)
         .join(',');
