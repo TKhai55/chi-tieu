@@ -1,7 +1,7 @@
 import { PencilLine, Send } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { categoryLabel } from '../categories';
-import { todayISO } from '../dates';
+import { formatDayHeading, todayISO } from '../dates';
 import { debtMoveLabel } from '../debts';
 import { formatVND } from '../format';
 import { addDays } from '../periods';
@@ -20,7 +20,9 @@ interface Props {
 function dayLabel(date: string, today: string): string {
   if (date === today) return 'hôm nay';
   if (date === addDays(today, -1)) return 'hôm qua';
-  return `${date.slice(8)}/${date.slice(5, 7)}`;
+  // "thứ 6, 04/12": the weekday shows which day "thứ 6 tuần trước" was read as.
+  const heading = formatDayHeading(date).toLowerCase();
+  return date.slice(0, 4) === today.slice(0, 4) ? heading.slice(0, -5) : heading;
 }
 
 /** One line ("cà phê 45k momo") or a pasted bank message → a transaction, shown before saving. */
@@ -82,8 +84,8 @@ export default function QuickEntry({ data, onRecord, onEdit }: Props) {
             <span>
               Thêm số tiền, ví dụ 45k, 1tr2, 2 triệu.
               <InfoTip>
-                Gõ tên khoản, số tiền, tài khoản (momo, vcb, tiền mặt…), thêm "hôm qua" hoặc ngày 05/12 nếu không phải hôm
-                nay, dấu + cho khoản thu. Cũng dán được tin nhắn biến động số dư của ngân hàng. App nhớ cách bạn ghi các
+                Gõ tên khoản, số tiền, tài khoản (momo, vcb, tiền mặt…), thêm ngày nếu không phải hôm nay ("hôm qua", "thứ
+                2 tuần trước", "ngày 5", "3 ngày trước", 05/12), dấu + cho khoản thu. Cũng dán được tin nhắn biến động số dư của ngân hàng. App nhớ cách bạn ghi các
                 khoản trước để đoán danh mục. Với người trong sổ nợ: "trả hộ Nam 50k", "cho Nam vay 2tr", "Nam trả hộ cơm
                 50k", "vay Nam 2tr".
               </InfoTip>

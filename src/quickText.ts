@@ -42,6 +42,7 @@ const KEYWORDS: Record<string, string> = {
   // Hoá đơn
   'tien dien': 'bills.electricity', 'tien nuoc': 'bills.water', internet: 'bills.internet', wifi: 'bills.internet',
   'nap the': 'bills.phone', 'cuoc dien thoai': 'bills.phone', '4g': 'bills.phone', gas: 'bills.gas',
+  'tien net': 'bills.internet', 'mua dien thoai': 'shopping.electronics',
   netflix: 'bills.streaming', spotify: 'bills.streaming', youtube: 'bills.streaming', icloud: 'bills.streaming',
   'google one': 'bills.streaming', chatgpt: 'bills.streaming',
   // Nhà cửa
@@ -66,6 +67,7 @@ const KEYWORDS: Record<string, string> = {
   'hen ho': 'friends.dating', nhau: 'friends.parties', tiec: 'friends.parties', bia: 'friends.parties',
   'dam cuoi': 'gifts.ceremonies', 'mung cuoi': 'gifts.ceremonies', 'dam gio': 'gifts.ceremonies',
   'tu thien': 'gifts.charity', 'ung ho': 'gifts.charity', 'qua tang': 'gifts.presents', 'mua qua': 'gifts.presents',
+  'sinh nhat': 'gifts.presents',
   // Du lịch
   've may bay': 'travel.flights', vietjet: 'travel.flights', 'khach san': 'travel.hotel', homestay: 'travel.hotel',
   airbnb: 'travel.hotel', agoda: 'travel.hotel',
@@ -76,6 +78,19 @@ const KEYWORDS: Record<string, string> = {
   'tien lai': 'interest', 'lai tiet kiem': 'interest', 'hoan tien': 'cashback', cashback: 'cashback',
   'ban do': 'selling', 'thanh ly': 'selling',
 };
+
+/** Short forms people type, read as the full words (after accents are dropped). */
+const SHORT_FORMS: Record<string, string> = {
+  ts: 'tra sua', dt: 'dien thoai', dc: 'duoc', sn: 'sinh nhat', ck: 'chuyen khoan',
+  hum: 'hom', hqa: 'hqua', hwa: 'hqua', hnai: 'hnay',
+};
+
+/** Each word replaced by its full form ("ts" → "tra sua"). */
+const expandShort = (words: string) =>
+  words
+    .split(' ')
+    .map((w) => SHORT_FORMS[w] ?? w)
+    .join(' ');
 
 const UNITS: Record<string, number> = { k: 1e3, nghin: 1e3, ngan: 1e3, tr: 1e6, trieu: 1e6, cu: 1e6, m: 1e6, ty: 1e9, d: 1, vnd: 1 };
 
@@ -107,6 +122,80 @@ function readDate(text: string, today: string): string | null {
   return iso;
 }
 
+/** Monday = 0 … Sunday = 6, after "thứ" ("thứ 2", "thứ hai"…). */
+const WEEKDAYS: Record<string, number> = { '2': 0, '3': 1, '4': 2, '5': 3, '6': 4, '7': 5, hai: 0, ba: 1, tu: 2, nam: 3, sau: 4, bay: 5 };
+
+const weekdayOf = (iso: string) => (parseISODate(iso)!.getDay() + 6) % 7;
+
+/** A day of this month ("ngày 5"), of last month or of a given month; never in the future. */
+function dayOfMonth(today: string, day: number, monthsBack: number, month: number | null): string | null {
+  const thisMonth = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1;
+  const at = (index: number) =>
+    `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  let index = month === null ? thisMonth - monthsBack : thisMonth - (Number(today.slice(5, 7)) - month);
+  // "ngày 28" typed on the 3rd is last month's ("ngày 31": the last month that has one);
+  // "ngày 5 tháng 12" typed in January, last year's.
+  const plainDay = month === null && monthsBack === 0;
+  for (let tries = 0; tries < (plainDay ? 3 : 2); tries++, index -= plainDay ? 1 : 12) {
+    if (at(index) <= today && parseISODate(at(index))) return at(index);
+  }
+  return null;
+}
+
+/** "hôm qua", "3 ngày trước", "ngày 5", "ngày 5 tháng trước", "thứ 2 tuần trước", "tuần trước", "05/12"… */
+function readDatePhrase(norm: string[], i: number, today: string): { date: string; words: number } | null {
+  const w = (k: number) => norm[i + k] ?? '';
+  const number = (k: number, max: number) => {
+    const n = /^\d{1,2}$/.test(w(k)) && UNITS[w(k + 1)] === undefined ? Number(w(k)) : 0;
+    return n >= 1 && n <= max ? n : 0;
+  };
+  const pair = `${w(0)} ${w(1)}`;
+  if (pair === 'hom nay' || w(0) === 'hnay') return { date: today, words: pair === 'hom nay' ? 2 : 1 };
+  if (pair === 'hom qua' || pair === 'hom kia') return { date: addDays(today, pair === 'hom qua' ? -1 : -2), words: 2 };
+  if (w(0) === 'hqua' || w(0) === 'hkia') return { date: addDays(today, w(0) === 'hqua' ? -1 : -2), words: 1 };
+  const lastWeek = (k: number) => w(k) === 'tuan' && (w(k + 1) === 'truoc' || w(k + 1) === 'roi');
+
+  // "3 ngày trước", "2 hôm trước"
+  const ago = number(0, 60);
+  if (ago && (w(1) === 'ngay' || w(1) === 'hom') && w(2) === 'truoc') return { date: addDays(today, -ago), words: 3 };
+
+  // "ngày 5", "ngày 5 tháng trước", "ngày 5 tháng 11"
+  if (w(0) === 'ngay' && number(1, 31)) {
+    const day = number(1, 31);
+    let date: string | null;
+    let words = 2;
+    if (w(2) === 'thang' && (w(3) === 'truoc' || w(3) === 'roi')) {
+      date = dayOfMonth(today, day, 1, null);
+      words = 4;
+    } else if (w(2) === 'thang' && number(3, 12)) {
+      date = dayOfMonth(today, day, 0, number(3, 12));
+      words = 4;
+    } else date = dayOfMonth(today, day, 0, null);
+    return date ? { date, words } : null;
+  }
+
+  // "thứ 2", "thứ hai", "t2", "chủ nhật", "cn", then maybe "tuần trước"
+  let weekday: number | null = null;
+  let words = 1;
+  if (w(0) === 'thu' && WEEKDAYS[w(1)] !== undefined && UNITS[w(2)] === undefined) {
+    weekday = WEEKDAYS[w(1)];
+    words = 2;
+  } else if (pair === 'chu nhat') {
+    weekday = 6;
+    words = 2;
+  } else if (/^t[2-7]$/.test(w(0))) weekday = Number(w(0)[1]) - 2;
+  else if (w(0) === 'cn') weekday = 6;
+  if (weekday !== null) {
+    const monday = addDays(today, -weekdayOf(today));
+    if (lastWeek(words)) return { date: addDays(monday, weekday - 7), words: words + 2 };
+    return { date: addDays(today, -((weekdayOf(today) - weekday + 7) % 7)), words };
+  }
+  if (lastWeek(0)) return { date: addDays(today, -7), words: 2 };
+
+  const typed = readDate(w(0), today);
+  return typed ? { date: typed, words: 1 } : null;
+}
+
 /** Words without accents or punctuation, for matching. */
 const plain = (text: string) =>
   normalizeText(text)
@@ -121,7 +210,7 @@ function guessCategory(
   note: string,
   type: TransactionType | null,
 ): { categoryId: string; sourceId?: string } | null {
-  const words = plain(note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = expandShort(plain(note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim());
   if (!words) return null;
   const fits = (categoryId: string) => {
     const t = categoryType(parentCategoryId(data, categoryId));
@@ -132,7 +221,7 @@ function guessCategory(
 
   // Written the same way before: same category and account.
   const history = [...data.transactions].reverse().filter((t) => t.type !== 'transfer' && t.note && fits(t.categoryId));
-  const same = history.find((t) => plain(t.note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim() === words);
+  const same = history.find((t) => expandShort(plain(t.note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim()) === words);
   if (same) return { categoryId: same.categoryId, sourceId: same.sourceId };
 
   const phrases: [string, string][] = [];
@@ -145,7 +234,7 @@ function guessCategory(
   for (const c of [...categoriesFor('expense'), ...categoriesFor('income')]) phrases.push([normalizeText(c.label), c.id]);
   // A past note inside this one ("highlands" in "highlands nguyễn huệ").
   for (const t of history) {
-    const past = plain(t.note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const past = expandShort(plain(t.note).replace(/[.,/+-]/g, ' ').replace(/\s+/g, ' ').trim());
     if (past.length >= 4) phrases.push([past, t.categoryId]);
   }
   const best = phrases
@@ -281,16 +370,28 @@ export function parseQuickText(data: AppData, text: string, today: string): Tran
 
   const tokens = raw.split(' ');
   const norm = tokens.map((t) =>
-    normalizeText(t)
-      .replace(/[^a-z0-9.,/+-]/g, '')
-      .replace(/[.,]+$/, ''),
+    expandShort(
+      normalizeText(t)
+        .replace(/[^a-z0-9.,/+-]/g, '')
+        .replace(/[.,]+$/, ''),
+    ),
   );
   const used = new Set<number>();
   let type: TransactionType | null = null;
   let amount: number | null = null;
   let date = today;
 
+  // Dates first: "thứ 2", "ngày 5", "3 ngày trước" hold numbers that are not the amount.
   for (let i = 0; i < norm.length; i++) {
+    const read = readDatePhrase(norm, i, today);
+    if (!read) continue;
+    date = read.date;
+    for (let k = 0; k < read.words; k++) used.add(i + k);
+    i += read.words - 1;
+  }
+
+  for (let i = 0; i < norm.length; i++) {
+    if (used.has(i)) continue;
     let token = norm[i];
     if (amount === null) {
       const sign = /^[+-]/.exec(token)?.[0];
@@ -303,18 +404,6 @@ export function parseQuickText(data: AppData, text: string, today: string): Tran
         i += read.words - 1;
         continue;
       }
-    }
-    const pair = `${norm[i]} ${norm[i + 1] ?? ''}`;
-    if (pair === 'hom qua' || pair === 'hom kia') {
-      date = addDays(today, pair === 'hom qua' ? -1 : -2);
-      used.add(i).add(i + 1);
-      i++;
-    } else if (token === 'hqua' || token === 'hkia') {
-      date = addDays(today, token === 'hqua' ? -1 : -2);
-      used.add(i);
-    } else if (readDate(token, today)) {
-      date = readDate(token, today)!;
-      used.add(i);
     }
   }
   if (amount === null) return null;

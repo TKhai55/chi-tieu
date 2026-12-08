@@ -95,3 +95,44 @@ describe('parseQuickText with people', () => {
     expect(parse('quà sinh nhật Nam 300k', data)).toMatchObject({ type: 'expense', note: 'quà sinh nhật Nam' });
   });
 });
+
+describe('parseQuickText dates', () => {
+  // TODAY is Monday 2026-12-07.
+  const dateOf = (text: string) => parse(text)?.date;
+
+  it('reads days of the week, this one and last one', () => {
+    expect(dateOf('cà phê 45k thứ 2')).toBe('2026-12-07');
+    expect(dateOf('phở 60k chủ nhật')).toBe('2026-12-06');
+    expect(dateOf('phở 60k t6')).toBe('2026-12-04');
+    expect(dateOf('lẩu 500k thứ sáu tuần trước')).toBe('2026-12-04');
+    expect(dateOf('cà phê 45k thứ 2 tuần trước')).toBe('2026-11-30');
+    expect(dateOf('ăn tối 300k tuần trước')).toBe('2026-11-30');
+  });
+
+  it('reads a day of the month and days ago', () => {
+    expect(dateOf('điện 500k ngày 5')).toBe('2026-12-05');
+    expect(dateOf('điện 500k ngày 20')).toBe('2026-11-20');
+    expect(dateOf('điện 500k ngày 5 tháng trước')).toBe('2026-11-05');
+    expect(dateOf('quà 300k ngày 24 tháng 12')).toBe('2025-12-24');
+    expect(dateOf('grab 80k 3 ngày trước')).toBe('2026-12-04');
+    expect(dateOf('cơm 50k hôm nay')).toBe(TODAY);
+  });
+
+  it('keeps the amount and the note apart from the date', () => {
+    expect(parse('cà phê 45k thứ 2 tuần trước momo')).toMatchObject({ amount: 45_000, note: 'cà phê', sourceId: 'momo' });
+    expect(parse('lương thứ 5 triệu')).toMatchObject({ amount: 5_000_000, date: TODAY });
+    expect(parse('ngày 31 cơm 50k')?.date).toBe('2026-10-31');
+  });
+});
+
+describe('parseQuickText short forms', () => {
+  it('reads the short forms people type', () => {
+    expect(parse('ts 45k')).toMatchObject({ categoryId: 'food.coffee', note: 'ts' });
+    expect(parse('nạp đt 100k')?.categoryId).toBe('bills.phone');
+    expect(parse('mua đt 8tr')?.categoryId).toBe('shopping.electronics');
+    expect(parse('đc tặng 500k')).toMatchObject({ type: 'income', categoryId: 'gifted' });
+    expect(parse('quà sn 300k')?.categoryId).toBe('gifts.presents');
+    expect(parse('bún bò 40k hum qua')).toMatchObject({ date: '2026-12-06', note: 'bún bò' });
+    expect(parse('ăn sáng 30k hqa')?.date).toBe('2026-12-06');
+  });
+});

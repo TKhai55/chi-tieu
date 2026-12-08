@@ -117,8 +117,8 @@ export default function Guide({ focus }: { focus?: GuideTopic }) {
               <Shot name="quick" alt="Hàng mẫu nhanh: Cà phê 45k, Gửi xe 5k, Ăn trưa 50k" />
             </li>
             <li>
-              <strong>Gõ nhanh</strong> (ô trên Mẫu nhanh): "cà phê 45k momo", "lương 25tr vcb", "phở 60k hôm qua", "+200k lì
-              xì". App hiện sẽ ghi gì trước khi bấm gửi; sai thì bấm Sửa. Dán được cả tin nhắn biến động số dư của ngân hàng.
+              <strong>Gõ nhanh</strong> (ô trên Mẫu nhanh): "cà phê 45k momo", "lương 25tr vcb", "phở 60k hôm qua", "lẩu 500k thứ 6
+              tuần trước", "điện 800k ngày 5", "+200k lì xì". App hiện sẽ ghi gì trước khi bấm gửi; sai thì bấm Sửa. Dán được cả tin nhắn biến động số dư của ngân hàng.
               <Shot name="quick-entry" alt="Ô gõ nhanh: cà phê 45k momo, bên dưới hiện Chi 45.000 đ · Cà phê/trà sữa · MoMo · hôm nay" />
             </li>
             <li>Vuốt trái một dòng để xoá; bấm vào để sửa, nhân bản hay lặp lại hằng tháng.</li>
