@@ -183,7 +183,15 @@ export default function Guide({ focus }: { focus?: GuideTopic }) {
             </li>
             <li>Bạn bè trả tiền giùm: ghi khoản chi, "Trả bằng" chọn "… trả hộ".</li>
             <li>Ăn chung: ghi khoản chi → Tuỳ chọn khác → Chia bill.</li>
-            <li>Không đòi nữa: Tài khoản → Nợ &amp; cho vay → bấm người → Xoá nợ.</li>
+            <li>
+              Gõ nhanh với người đã có sổ nợ: "trả hộ Nam cơm 50k", "cho Nam vay 2tr" (bạn đưa tiền), "Nam trả hộ cơm 50k",
+              "mượn Nam ăn trưa 60k" (họ trả, bạn tiêu), "vay Nam 2tr".
+            </li>
+            <li>
+              Không đòi nữa (hoặc được người ta xoá nợ): Tài khoản → Nợ &amp; cho vay → bấm người → Không đòi nữa / Được
+              xoá nợ.
+            </li>
+            <li>Nhập nhầm: bấm người → Sửa (tên, nợ từ trước) hoặc Xoá sổ (xoá luôn các giao dịch với người đó).</li>
           </ul>
         </Topic>
 

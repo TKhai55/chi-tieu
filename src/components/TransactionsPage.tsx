@@ -40,6 +40,7 @@ import { markCardTransfersDone } from '../credit';
 import {
   addPerson,
   debtReminders,
+  debtMoveLabel,
   debtTransferLabel,
   recordDebtPayment,
   recordUnrecordedDebt,
@@ -298,7 +299,7 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
       onChange(next);
       if (!noteCardPayment(next, input)) {
         toast({
-          text: `Đã ghi ${categoryLabel(data, input.categoryId)} ${formatVND(input.amount)}`,
+          text: `Đã ghi ${debtMoveLabel(data, input) ?? categoryLabel(data, input.categoryId)} ${formatVND(input.amount)}`,
           actionLabel: 'Hoàn tác',
           onAction: () => onChange((current) => deleteTransaction(current, id)),
         });

@@ -5,6 +5,9 @@ import {
   debtReminders,
   debtTotals,
   debtTransferLabel,
+  deletePerson,
+  personTransactionCount,
+  updatePerson,
   equalShares,
   setPersonDue,
   splitBill,
@@ -229,5 +232,31 @@ describe('more debt cases', () => {
     data = recordUnrecordedDebt(data, 'lan', 'repay', 35_000, data.transactions[0].id);
     expect(accountBalances(data).lan).toBe(0);
     expect(debtTransferLabel(data, data.transactions[0])).toBe('Trả nợ Lan');
+  });
+});
+
+describe('fixing a book entered by mistake', () => {
+  it('edits the name and the debt from before the app, keeping the due date', () => {
+    let data = addPerson(createDefaultData(), { name: 'Huy', owed: 300_000, dueDate: '2026-12-20' }, 'huy');
+    data = updatePerson(data, 'huy', { name: 'Huy B', owed: -200_000 });
+    const huy = data.sources.find((s) => s.id === 'huy')!;
+    expect(huy).toMatchObject({ name: 'Huy B', kind: 'person', openingBalance: -200_000, dueDate: '2026-12-20' });
+    expect(debtTotals(data)).toEqual({ owedToYou: 0, youOwe: 200_000 });
+  });
+
+  it('deletes the person with their records, and your balance goes back', () => {
+    let data = move(setup(), 'bank', 'nam', 500_000);
+    data = move(data, 'lan', 'bank', 1_000_000);
+    data = {
+      ...data,
+      templates: [{ id: 't', label: 'Nam', type: 'transfer', amount: 0, categoryId: '', sourceId: 'bank', toSourceId: 'nam', note: '' }],
+    };
+    expect(personTransactionCount(data, 'nam')).toBe(1);
+    const next = deletePerson(data, 'nam');
+    expect(next.sources.some((s) => s.id === 'nam')).toBe(false);
+    expect(next.transactions).toHaveLength(1);
+    expect(next.templates).toHaveLength(0);
+    expect(accountBalances(next).bank).toBe(6_000_000);
+    expect(debtTotals(next)).toEqual({ owedToYou: 0, youOwe: 1_000_000 });
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addPerson, debtMoveLabel } from './debts';
 import { parseQuickText } from './quickText';
 import { addSource } from './sources';
 import { createDefaultData } from './storage';
@@ -62,5 +63,35 @@ describe('parseQuickText', () => {
     expect(parse('TK 1903xxxx So tien GD:+5,000,000 So du:12,000,000 ND: NGUYEN VAN A chuyen tien')).toMatchObject({
       type: 'income', amount: 5_000_000, date: TODAY, categoryId: 'other_income',
     });
+  });
+});
+
+describe('parseQuickText with people', () => {
+  const withPeople = () => addPerson(addPerson(setup(), { name: 'Nam', owed: 0 }, 'nam'), { name: 'chị Lan', owed: 0 }, 'lan');
+
+  it('reads lending: you paid for them or gave them money', () => {
+    const data = withPeople();
+    expect(parse('trả hộ Nam cơm 50k vcb', data)).toEqual({
+      type: 'transfer', amount: 50_000, date: TODAY, categoryId: '', sourceId: 'vcb', toSourceId: 'nam', note: 'cơm',
+    });
+    const lend = parse('cho Nam vay 2tr', data)!;
+    expect(lend).toMatchObject({ type: 'transfer', toSourceId: 'nam', note: '' });
+    expect(debtMoveLabel(data, lend)).toBe('Cho Nam vay');
+  });
+
+  it('reads spending they paid for, from their book', () => {
+    const data = withPeople();
+    expect(parse('Nam trả hộ cơm 50k', data)).toMatchObject({ type: 'expense', categoryId: 'food.eating_out', sourceId: 'nam', note: 'cơm' });
+    expect(parse('mượn chị Lan ăn trưa 60k hôm qua', data)).toMatchObject({
+      type: 'expense', categoryId: 'food.eating_out', sourceId: 'lan', date: '2026-12-06', note: 'ăn trưa',
+    });
+  });
+
+  it('reads borrowing money, and leaves names that are just part of the note', () => {
+    const data = withPeople();
+    const borrow = parse('vay Nam 2tr momo', data)!;
+    expect(borrow).toMatchObject({ type: 'transfer', sourceId: 'nam', toSourceId: 'momo' });
+    expect(debtMoveLabel(data, borrow)).toBe('Vay Nam');
+    expect(parse('quà sinh nhật Nam 300k', data)).toMatchObject({ type: 'expense', note: 'quà sinh nhật Nam' });
   });
 });

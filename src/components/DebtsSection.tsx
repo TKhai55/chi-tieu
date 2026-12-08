@@ -1,9 +1,18 @@
-import { CalendarDays, Check, Eraser, HandCoins, Plus, UserPlus } from 'lucide-react';
+import { CalendarDays, Check, Eraser, HandCoins, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { amountFromExpression } from '../amount';
 import { accountBalances } from '../balances';
 import { todayISO } from '../dates';
-import { addPerson, debtTotals, forgiveDebt, people, setPersonDue } from '../debts';
+import {
+  addPerson,
+  debtTotals,
+  deletePerson,
+  forgiveDebt,
+  people,
+  personTransactionCount,
+  setPersonDue,
+  updatePerson,
+} from '../debts';
 import { ValidationError } from '../errors';
 import { formatVND } from '../format';
 import { IconBadge, sourceKindIcon } from '../icons';
@@ -26,10 +35,19 @@ function ddmm(iso: string): string {
   return `${iso.slice(8)}/${iso.slice(5, 7)}`;
 }
 
-function NewPersonForm({ onSave, onCancel }: { onSave: (name: string, owed: number, dueDate?: string) => boolean; onCancel: () => void }) {
-  const [name, setName] = useState('');
-  const [theyOwe, setTheyOwe] = useState(true);
-  const [text, setText] = useState('');
+function PersonForm({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  /** Editing an existing book: no due date here (it has its own button). */
+  initial?: Source;
+  onSave: (name: string, owed: number, dueDate?: string) => boolean;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [theyOwe, setTheyOwe] = useState((initial?.openingBalance ?? 0) >= 0);
+  const [text, setText] = useState(initial?.openingBalance ? String(Math.abs(initial.openingBalance)) : '');
   const [due, setDue] = useState('');
   const amount = /^0*$/.test(text) ? 0 : amountFromExpression(text);
   return (
@@ -51,10 +69,14 @@ function NewPersonForm({ onSave, onCancel }: { onSave: (name: string, owed: numb
         </button>
       </div>
       <AmountInput label="Số tiền đang nợ từ trước (để trống nếu chưa có)" value={text} onChange={setText} allowZero />
-      <OptionalDate label="Hẹn trả ngày (không bắt buộc)" value={due} onChange={setDue} />
+      {initial ? (
+        <p className="muted">Chỉ là khoản nợ có trước khi ghi vào app. Các lần cho vay, trả nợ sau đó sửa trong danh sách giao dịch.</p>
+      ) : (
+        <OptionalDate label="Hẹn trả ngày (không bắt buộc)" value={due} onChange={setDue} />
+      )}
       <div className="row-actions">
         <button type="submit" className="primary">
-          Thêm
+          {initial ? 'Lưu' : 'Thêm'}
         </button>
         <button type="button" onClick={onCancel}>
           Huỷ
@@ -70,6 +92,7 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [dueEditing, setDueEditing] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const balances = accountBalances(data);
   const { owedToYou, youOwe } = debtTotals(data);
   const list = people(data);
@@ -114,6 +137,20 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
     if (ok) apply(() => forgiveDebt(data, person.id, today), `Đã xoá nợ với ${person.name}`);
   }
 
+  async function remove(person: Source) {
+    const count = personTransactionCount(data, person.id);
+    const ok = await confirm({
+      title: `Xoá sổ ${person.name}?`,
+      message:
+        count > 0
+          ? `Dùng khi thêm nhầm. Xoá luôn ${count} giao dịch với ${person.name} (cho vay, trả nợ…), số dư tài khoản của bạn tính lại như chưa từng có. Không hoàn tác được.`
+          : 'Dùng khi thêm nhầm. Không hoàn tác được.',
+      confirmLabel: 'Xoá sổ',
+      destructive: true,
+    });
+    if (ok && apply(() => deletePerson(data, person.id), `Đã xoá sổ ${person.name}`)) setOpenId(null);
+  }
+
   async function finish(person: Source) {
     const ok = await confirm({
       title: `Đóng sổ ${person.name}?`,
@@ -148,6 +185,19 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
             const b = balances[p.id];
             const open = openId === p.id;
             const overdue = p.dueDate && b !== 0 && p.dueDate < today;
+            if (editingId === p.id) {
+              return (
+                <li key={p.id}>
+                  <PersonForm
+                    initial={p}
+                    onCancel={() => setEditingId(null)}
+                    onSave={(name, owed) =>
+                      apply(() => updatePerson(data, p.id, { name, owed }), 'Đã lưu') && (setEditingId(null), true)
+                    }
+                  />
+                </li>
+              );
+            }
             return (
               <li key={p.id} className={open ? 'expanded' : ''}>
                 <button type="button" className="list-row row-button" onClick={() => setOpenId(open ? null : p.id)}>
@@ -186,7 +236,7 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
                     </button>
                     {b !== 0 && (
                       <button type="button" onClick={() => letGo(p, b)}>
-                        <Eraser size={16} aria-hidden="true" /> Xoá nợ
+                        <Eraser size={16} aria-hidden="true" /> {b > 0 ? 'Không đòi nữa' : 'Được xoá nợ'}
                       </button>
                     )}
                     {b === 0 && (
@@ -194,6 +244,12 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
                         <Check size={16} aria-hidden="true" /> Đóng sổ
                       </button>
                     )}
+                    <button type="button" onClick={() => setEditingId(p.id)}>
+                      <Pencil size={16} aria-hidden="true" /> Sửa
+                    </button>
+                    <button type="button" className="danger" onClick={() => remove(p)}>
+                      <Trash2 size={16} aria-hidden="true" /> Xoá sổ
+                    </button>
                   </div>
                 )}
                 {open && dueEditing === p.id && (
@@ -212,7 +268,7 @@ export default function DebtsSection({ data, onChange, onStartTransaction }: Pro
       )}
 
       {adding ? (
-        <NewPersonForm
+        <PersonForm
           onCancel={() => setAdding(false)}
           onSave={(name, owed, dueDate) => apply(() => addPerson(data, { name, owed, dueDate }), `Đã thêm sổ ${name.trim()}`) && (setAdding(false), true)}
         />

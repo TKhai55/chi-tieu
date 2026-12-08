@@ -4,7 +4,7 @@ import { parseISODate } from './dates';
 import { ValidationError } from './errors';
 import { newId } from './id';
 import { daysBetween } from './periods';
-import { addSource } from './sources';
+import { addSource, updateSource } from './sources';
 import { addTransaction, type TransactionInput } from './transactions';
 import type { AppData, Source, Transaction } from './types';
 
@@ -41,6 +41,31 @@ export function addPerson(
 ): AppData {
   const added = addSource(data, { name: input.name, kind: 'person', openingBalance: input.owed }, id);
   return input.dueDate ? setPersonDue(added, id, input.dueDate) : added;
+}
+
+/** Fixes a person's name or the debt from before the app (`owed` signed as in addPerson). */
+export function updatePerson(data: AppData, id: string, input: { name: string; owed: number }): AppData {
+  return updateSource(data, id, { name: input.name, kind: 'person', openingBalance: input.owed });
+}
+
+/** How many records a person's book holds, to say what deleting it takes away. */
+export function personTransactionCount(data: AppData, id: string): number {
+  return data.transactions.filter((t) => t.sourceId === id || t.toSourceId === id).length;
+}
+
+/**
+ * Deletes a person's book entered by mistake, with every record involving them (and repeats
+ * or shortcuts to them), as if it never existed: your own accounts' balances are recomputed.
+ */
+export function deletePerson(data: AppData, id: string): AppData {
+  const other = (x: { sourceId: string; toSourceId?: string }) => x.sourceId !== id && x.toSourceId !== id;
+  return {
+    ...data,
+    sources: data.sources.filter((s) => s.id !== id),
+    transactions: data.transactions.filter(other),
+    recurring: data.recurring.filter(other),
+    templates: data.templates.filter(other),
+  };
 }
 
 /** Sets (or with null clears) the agreed payback date. */
@@ -300,4 +325,13 @@ export function debtActionOf(data: AppData, input: TransactionInput, saved?: Tra
   const before = saved ? balanceBefore(data, personId, saved) : (accountBalances(data)[personId] ?? 0);
   if (out) return before < 0 ? 'repay' : 'lend';
   return before > 0 ? 'collect' : 'borrow';
+}
+
+/** "Cho Nam vay", "Trả nợ Nam", "Vay Nam", "Nam trả nợ" for a new transfer with a person. */
+export function debtMoveLabel(data: AppData, input: TransactionInput): string | null {
+  const action = debtActionOf(data, input);
+  if (!action) return null;
+  const personId = action === 'lend' || action === 'repay' ? input.toSourceId : input.sourceId;
+  const name = data.sources.find((s) => s.id === personId)?.name ?? '';
+  return { lend: `Cho ${name} vay`, repay: `Trả nợ ${name}`, borrow: `Vay ${name}`, collect: `${name} trả nợ` }[action];
 }

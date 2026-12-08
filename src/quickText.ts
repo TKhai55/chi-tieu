@@ -2,12 +2,15 @@
  * Recording from one typed line ("cà phê 45k momo", "lương 25tr vcb", "+200k lì xì hôm qua")
  * or a pasted bank balance message ("TK 0071… -45,000VND luc 07-12-2026 … ND: Highlands").
  * Rules only, no AI: the user's own notes first, then common words, then category names.
+ * With someone who has a debt book: "trả hộ Nam 50k" / "cho Nam vay 2tr" (lending),
+ * "Nam trả hộ cơm 50k" / "mượn Nam ăn trưa 50k" (they paid, you spent), "vay Nam 2tr".
  */
 import { MAX_AMOUNT, parseNumber } from './amount';
 import { categoriesFor, categoryType, parentCategoryId } from './categories';
 import { parseISODate } from './dates';
 import { normalizeText } from './filters';
 import { CATEGORY_ALIASES } from './importer';
+import { people } from './debts';
 import { addDays } from './periods';
 import { activeSources } from './sources';
 import { lastUsed, type TransactionInput } from './transactions';
@@ -190,6 +193,58 @@ function fallbackSource(data: AppData, type: TransactionType): string {
   return (last && active.some((s) => s.id === last) ? last : active[0]?.id) ?? '';
 }
 
+/** You paid for them or gave them money: written before their name. */
+const LEND_BEFORE = ['cho vay', 'cho muon', 'tra ho', 'tra giup', 'tra gium', 'tra dum', 'mua ho', 'mua giup', 'mua gium', 'ung cho'];
+/** They paid for you: written after their name. */
+const PAID_AFTER = ['tra ho', 'tra giup', 'tra gium', 'tra dum', 'mua ho', 'mua giup', 'mua gium', 'tra truoc', 'ung truoc', 'ung'];
+/** Borrowed from them: written before their name ("mượn Nam"). */
+const BORROW_BEFORE = ['vay', 'muon'];
+
+type DebtKind = 'lend' | 'paid' | 'borrow';
+
+/** A person with a debt book next to a lending / borrowing word; marks those words used. */
+function readDebt(data: AppData, norm: string[], used: Set<number>): { kind: DebtKind; personId: string } | null {
+  const free = (i: number) => (i >= 0 && i < norm.length && !used.has(i) ? norm[i] : '');
+  let person: { id: string; start: number; end: number } | null = null;
+  for (const p of people(data)) {
+    const name = plain(p.name).replace(/[.,/+-]/g, ' ').split(/\s+/).filter(Boolean);
+    if (name.length === 0 || (person && person.end - person.start >= name.length)) continue;
+    for (let i = 0; i + name.length <= norm.length; i++) {
+      if (name.every((w, k) => free(i + k) === w)) {
+        person = { id: p.id, start: i, end: i + name.length };
+        break;
+      }
+    }
+  }
+  if (!person) return null;
+  const { start, end } = person;
+  const take = (...indexes: number[]) => indexes.forEach((i) => used.add(i));
+  for (let i = start; i < end; i++) used.add(i);
+  const before2 = `${free(start - 2)} ${free(start - 1)}`;
+  const after2 = `${free(end)} ${free(end + 1)}`;
+
+  if (free(start - 1) === 'cho' && (free(end) === 'vay' || free(end) === 'muon')) {
+    take(start - 1, end);
+    return { kind: 'lend', personId: person.id };
+  }
+  if (LEND_BEFORE.includes(before2)) {
+    take(start - 2, start - 1);
+    return { kind: 'lend', personId: person.id };
+  }
+  const paid = PAID_AFTER.find((w) => (w.includes(' ') ? after2 === w : free(end) === w));
+  if (paid) {
+    take(end, ...(paid.includes(' ') ? [end + 1] : []));
+    return { kind: 'paid', personId: person.id };
+  }
+  if (BORROW_BEFORE.includes(free(start - 1)) && free(start - 2) !== 'cho') {
+    take(start - 1);
+    return { kind: 'borrow', personId: person.id };
+  }
+  // Just a name in the note ("quà sinh nhật Nam"): not a debt.
+  for (let i = start; i < end; i++) used.delete(i);
+  return null;
+}
+
 /** A bank's balance-change message: the signed amount, its date and the transfer note. */
 function readBankMessage(text: string, today: string) {
   const norm = normalizeText(text);
@@ -278,7 +333,20 @@ export function parseQuickText(data: AppData, text: string, today: string): Tran
     }
   }
 
+  const debt = readDebt(data, norm, used);
   const note = tokens.filter((_, i) => !used.has(i)).join(' ').trim();
+  if (debt) {
+    const base = { amount, date, note };
+    const spent = debt.kind !== 'lend' && guessCategory(data, note, 'expense');
+    // They paid for something you spent on: your expense, paid from their book.
+    if (spent || debt.kind === 'paid') {
+      return { ...base, type: 'expense', categoryId: (spent && spent.categoryId) || 'other', sourceId: debt.personId };
+    }
+    const own = named?.id ?? fallbackSource(data, debt.kind === 'lend' ? 'expense' : 'income');
+    return debt.kind === 'lend'
+      ? { ...base, type: 'transfer', categoryId: '', sourceId: own, toSourceId: debt.personId }
+      : { ...base, type: 'transfer', categoryId: '', sourceId: debt.personId, toSourceId: own };
+  }
   const guess = guessCategory(data, note, type);
   const finalType: TransactionType = type ?? (guess ? categoryType(parentCategoryId(data, guess.categoryId))! : 'expense');
   const historySource = guess?.sourceId && activeSources(data).some((s) => s.id === guess.sourceId) ? guess.sourceId : undefined;
