@@ -167,6 +167,10 @@ export default function Guide({ focus }: { focus?: GuideTopic }) {
             <li>Tạo thẻ ở tab Tài khoản, chọn tài khoản dùng để trả thẻ, ngày chốt sao kê và hạn thanh toán.</li>
             <li>Quẹt thẻ: ghi khoản chi, "Trả bằng" chọn thẻ. Tiền tiêu được giảm ngay.</li>
             <li>Tài khoản trả thẻ không đủ tiền: Cần xử lý nhắc "Nạp tiền trả thẻ".</li>
+            <li>
+              Trả thẻ từ tài khoản dự phòng: app vẫn nhắc chuyển số đã quẹt vào đó, dù dự phòng đủ tiền. Tiền chuyển vào để
+              trả thẻ không tính là tiết kiệm và không trừ Có thể chi lần nữa.
+            </li>
             <li>Gần hạn: nhắc trả thẻ; hoặc vào thẻ → Trả thẻ bất cứ lúc nào.</li>
           </ul>
           <Shot name="card" alt="Thẻ tín dụng: đã dùng, hạn mức, sao kê và hạn thanh toán" />
@@ -184,8 +188,8 @@ export default function Guide({ focus }: { focus?: GuideTopic }) {
             <li>Bạn bè trả tiền giùm: ghi khoản chi, "Trả bằng" chọn "… trả hộ".</li>
             <li>Ăn chung: ghi khoản chi → Tuỳ chọn khác → Chia bill.</li>
             <li>
-              Gõ nhanh với người đã có sổ nợ: "trả hộ Nam cơm 50k", "cho Nam vay 2tr" (bạn đưa tiền), "Nam trả hộ cơm 50k",
-              "mượn Nam ăn trưa 60k" (họ trả, bạn tiêu), "vay Nam 2tr".
+              Gõ nhanh: "trả hộ Nam cơm 50k", "cho Nam vay 2tr" (bạn đưa tiền), "Nam trả hộ cơm 50k", "mượn Nam ăn trưa
+              60k" (họ trả, bạn tiêu), "mượn tiền Nam 2tr", "Nam cho mượn 2tr". Người chưa có sổ nợ thì app mở sổ mới.
             </li>
             <li>
               Không đòi nữa (hoặc được người ta xoá nợ): Tài khoản → Nợ &amp; cho vay → bấm người → Không đòi nữa / Được

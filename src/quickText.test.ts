@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addPerson, debtMoveLabel } from './debts';
-import { parseQuickText } from './quickText';
+import { addPerson, debtMoveLabel, debtTotals, NEW_PERSON_ID } from './debts';
+import { openNewPerson, parseQuickText } from './quickText';
 import { addSource } from './sources';
 import { createDefaultData } from './storage';
 import { addTransaction } from './transactions';
@@ -134,5 +134,31 @@ describe('parseQuickText short forms', () => {
     expect(parse('quà sn 300k')?.categoryId).toBe('gifts.presents');
     expect(parse('bún bò 40k hum qua')).toMatchObject({ date: '2026-12-06', note: 'bún bò' });
     expect(parse('ăn sáng 30k hqa')?.date).toBe('2026-12-06');
+  });
+});
+
+describe('parseQuickText borrowing from someone new', () => {
+  const withNam = () => addPerson(setup(), { name: 'Nam', owed: 0 }, 'nam');
+
+  it('reads more ways of saying it', () => {
+    expect(parse('mượn tiền Nam 200k', withNam())).toMatchObject({ type: 'transfer', sourceId: 'nam', note: '' });
+    expect(parse('Nam cho mượn 100k vcb', withNam())).toMatchObject({ type: 'transfer', sourceId: 'nam', toSourceId: 'vcb' });
+  });
+
+  it('opens a debt book for a name it does not know', () => {
+    const quick = parse('mượn chị lan ăn trưa 60k', withNam())!;
+    expect(quick).toMatchObject({ type: 'expense', categoryId: 'food.eating_out', newPerson: 'chị Lan', note: 'ăn trưa' });
+    const { data, input } = openNewPerson(withNam(), quick, 'lan');
+    expect(input).toMatchObject({ sourceId: 'lan' });
+    expect(input).not.toHaveProperty('newPerson');
+    expect(debtTotals(addTransaction(data, input))).toEqual({ owedToYou: 0, youOwe: 60_000 });
+    expect(parse('Hùng trả hộ 50k', withNam())).toMatchObject({ newPerson: 'Hùng', sourceId: NEW_PERSON_ID });
+    expect(parse('cho Tuấn vay 1tr', withNam())).toMatchObject({ type: 'transfer', newPerson: 'Tuấn', toSourceId: NEW_PERSON_ID });
+  });
+
+  it('does not take ordinary words for names', () => {
+    for (const line of ['trả hộ tiền điện 500k', 'tạm ứng 5tr', 'mượn tiền 200k', 'cơm trả hộ 50k']) {
+      expect(parse(line)).not.toHaveProperty('newPerson');
+    }
   });
 });

@@ -8,7 +8,7 @@ import {
 } from '../categories';
 import { formatDayHeading, todayISO } from '../dates';
 import { ValidationError } from '../errors';
-import { accountBalances, transferLabel } from '../balances';
+import { accountBalances, cardPot, transferLabel } from '../balances';
 import { isCredit, isPerson, isSpendable } from '../sources';
 import { paymentShortfall, topUpNeeds } from '../credit';
 import { balancePlan, dailyExclusion, dayLimits, newlyCrossed, type DailyExclusion } from '../budget';
@@ -41,6 +41,7 @@ import {
   addPerson,
   debtReminders,
   debtMoveLabel,
+  deletePerson,
   debtTransferLabel,
   recordDebtPayment,
   recordUnrecordedDebt,
@@ -57,6 +58,7 @@ import DebtDueCard from './DebtDueCard';
 import DueCard from './DueCard';
 import QuickBar from './QuickBar';
 import QuickEntry from './QuickEntry';
+import { openNewPerson, type QuickInput } from '../quickText';
 import RangeBar from './RangeBar';
 import { readRangeKind, resolveRange, saveRangeKind, type RangeState } from '../ranges';
 import SummaryStrip from './SummaryStrip';
@@ -291,17 +293,23 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
     }
   }
 
-  /** A typed line, as understood: recorded at once, with undo. */
-  function recordQuick(input: TransactionInput) {
+  /** A typed line, as understood: recorded at once, with undo (a new debt book goes too). */
+  function recordQuick(quick: QuickInput) {
     try {
       const id = newId();
-      const next = addTransaction(data, input, id);
+      const personId = newId();
+      const { data: base, input } = openNewPerson(data, quick, personId);
+      const next = addTransaction(base, input, id);
       onChange(next);
+      const payer = base.sources.find((s) => s.id === input.sourceId);
       if (!noteCardPayment(next, input)) {
         toast({
-          text: `Đã ghi ${debtMoveLabel(data, input) ?? categoryLabel(data, input.categoryId)} ${formatVND(input.amount)}`,
+          text: `Đã ghi ${debtMoveLabel(base, input) ?? categoryLabel(base, input.categoryId)} ${formatVND(input.amount)}${
+            payer?.kind === 'person' && input.type === 'expense' ? `, ${payer.name} trả hộ` : ''
+          }`,
           actionLabel: 'Hoàn tác',
-          onAction: () => onChange((current) => deleteTransaction(current, id)),
+          onAction: () =>
+            onChange((current) => (quick.newPerson ? deletePerson(current, personId) : deleteTransaction(current, id))),
         });
       }
     } catch (e) {
@@ -346,7 +354,11 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
     if (!payer) return false;
     const short = paymentShortfall(after, payer.id);
     if (short > 0) {
-      toast(`${payer.name} còn thiếu ${formatVND(short)} để trả ${card.name}`);
+      toast(
+        cardPot(after, payer.id)
+          ? `Nhớ chuyển ${formatVND(short)} vào ${payer.name} để trả ${card.name}`
+          : `${payer.name} còn thiếu ${formatVND(short)} để trả ${card.name}`,
+      );
     } else if (autoCardPayment(after, input)) {
       toast(`Đã ghi chuyển ${formatVND(input.amount)} từ ${payer.name} sang ${card.name} (chờ chuyển thật)`);
     } else {

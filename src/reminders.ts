@@ -96,7 +96,7 @@ export function scheduledReminders(data: AppData, today: string): Reminder[] {
     add({
       date: addDays(today, 1),
       title: `Nạp tiền vào ${need.payer.name}`,
-      body: `Còn thiếu ${formatVND(need.short)} để trả ${need.cards.map((c) => c.name).join(', ')}.`,
+      body: `${need.reserve ? 'Cần chuyển' : 'Còn thiếu'} ${formatVND(need.short)} để trả ${need.cards.map((c) => c.name).join(', ')}.`,
       tag: `topup:${need.payer.id}`,
     });
   }

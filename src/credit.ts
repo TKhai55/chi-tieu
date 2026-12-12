@@ -1,4 +1,4 @@
-import { accountBalances, realBalance } from './balances';
+import { accountBalances, cardPot, realBalance } from './balances';
 import { todayISO } from './dates';
 import { unbilledInstallments } from './installments';
 import { cardPayMode, isCredit } from './sources';
@@ -52,10 +52,13 @@ export function heldForCards(data: AppData, accountId: string): number {
 /**
  * How much an account is short of what the cards it pays owe, both as the bank sees them
  * (automatic payments not made yet still sit in the account). 0 when it has enough.
+ * A reserve that also pays cards is short of the card spending not moved in yet, even when
+ * its own savings could cover it.
  */
 export function paymentShortfall(data: AppData, accountId: string, today: string = todayISO()): number {
   const owed = billedOwed(data, accountId, today);
-  return Math.max(owed - Math.max(realBalance(data, accountId), 0), 0);
+  const short = Math.max(owed - Math.max(realBalance(data, accountId), 0), 0);
+  return Math.max(short, cardPot(data, accountId)?.unfunded ?? 0);
 }
 
 /** What the cards paid from an account owe, instalment parts not billed yet left out. */
@@ -73,6 +76,8 @@ export interface TopUpNeed {
   /** What those cards owe in total. */
   owed: number;
   short: number;
+  /** The payer is a reserve: the money is there, but card spending should be moved in. */
+  reserve: boolean;
   /** Where money usually comes from to fill the payer (last top-up), if known. */
   from: Source | null;
 }
@@ -87,7 +92,7 @@ export function topUpNeeds(data: AppData): TopUpNeed[] {
     const short = paymentShortfall(data, payer.id);
     if (short <= 0) continue;
     const owed = billedOwed(data, payer.id, todayISO());
-    needs.push({ payer, cards, owed, short, from: lastTopUpSource(data, payer.id) });
+    needs.push({ payer, cards, owed, short, reserve: cardPot(data, payer.id) !== null, from: lastTopUpSource(data, payer.id) });
   }
   return needs;
 }

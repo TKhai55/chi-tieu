@@ -8,6 +8,9 @@ import { addSource, updateSource } from './sources';
 import { addTransaction, type TransactionInput } from './transactions';
 import type { AppData, Source, Transaction } from './types';
 
+/** Stands for someone typed in a form or quick entry who has no debt book yet. */
+export const NEW_PERSON_ID = '__new_person__';
+
 export function people(data: AppData, includeArchived = false): Source[] {
   return data.sources.filter((s) => s.kind === 'person' && (includeArchived || !s.archived));
 }
@@ -311,7 +314,8 @@ export const DEBT_ACTIONS: { id: DebtAction; label: string; out: boolean }[] = [
 
 export function isDebtTransfer(data: AppData, input: Pick<TransactionInput, 'type' | 'sourceId' | 'toSourceId'>): boolean {
   if (input.type !== 'transfer') return false;
-  return data.sources.some((s) => s.kind === 'person' && (s.id === input.sourceId || s.id === input.toSourceId));
+  const isPerson = (id?: string) => id === NEW_PERSON_ID || data.sources.some((s) => s.kind === 'person' && s.id === id);
+  return isPerson(input.sourceId) || isPerson(input.toSourceId);
 }
 
 /**
@@ -320,7 +324,8 @@ export function isDebtTransfer(data: AppData, input: Pick<TransactionInput, 'typ
  */
 export function debtActionOf(data: AppData, input: TransactionInput, saved?: Transaction): DebtAction | null {
   if (!isDebtTransfer(data, input)) return null;
-  const out = data.sources.some((s) => s.kind === 'person' && s.id === input.toSourceId);
+  const out =
+    input.toSourceId === NEW_PERSON_ID || data.sources.some((s) => s.kind === 'person' && s.id === input.toSourceId);
   const personId = out ? input.toSourceId! : input.sourceId;
   const before = saved ? balanceBefore(data, personId, saved) : (accountBalances(data)[personId] ?? 0);
   if (out) return before < 0 ? 'repay' : 'lend';

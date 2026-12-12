@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountBalances, adjustBalance, realBalance, totals, transferLabel } from './balances';
+import { accountBalances, adjustBalance, netSaved, realBalance, totals, transferLabel } from './balances';
 import { cardUsage, heldForCards, markCardTransfersDone, paymentShortfall, topUpNeeds } from './credit';
 import { addSource, updateSource } from './sources';
 import { createDefaultData } from './storage';
@@ -199,5 +199,62 @@ describe('reserve mode (default): money stays, shown as held', () => {
     data = addTransaction(data, { ...dinner, type: 'transfer', categoryId: '', sourceId: 'momo', toSourceId: 'vib', amount: 3_500_000 });
     expect(heldForCards(data, 'momo')).toBe(0);
     expect(accountBalances(data).momo).toBe(2_500_000);
+  });
+});
+
+describe('a reserve that also pays the card', () => {
+  /** Bank C (10tr, spending money), reserve DP (20tr of savings) paying card VIB. */
+  function reserve(mode: CardPayMode): AppData {
+    let data = addSource(createDefaultData(), { name: 'Bank', kind: 'bank', openingBalance: 10_000_000 }, 'c');
+    data = addSource(data, { name: 'Dự phòng', kind: 'bank', openingBalance: 20_000_000, spendable: false }, 'dp');
+    return addSource(
+      data,
+      { name: 'VIB', kind: 'credit_card', openingBalance: 0, paymentSourceId: 'dp', cardPayMode: mode },
+      'vib',
+    );
+  }
+  const spend = (data: AppData) => totals(data).spendable;
+  const move = (data: AppData, from: string, to: string, amount: number, id?: string) =>
+    addTransaction(data, { ...dinner, type: 'transfer', categoryId: '', sourceId: from, toSourceId: to, amount }, id);
+
+  it('counts card spending once, not again when money is moved in for it', () => {
+    for (const mode of ['reserve', 'auto'] as const) {
+      const start = spend(reserve(mode));
+      let data = addTransaction(reserve(mode), { ...dinner, amount: 1_000_000 }, 'e1');
+      expect(spend(data)).toBe(start - 1_000_000);
+      data = move(data, 'c', 'dp', 1_000_000, 'in1');
+      expect(spend(data)).toBe(start - 1_000_000);
+      expect(netSaved(data, data.transactions)).toBe(0);
+      expect(totals(data).setAside).toBe(20_000_000);
+    }
+  });
+
+  it('asks to move card spending in even when the savings could cover it', () => {
+    let data = addTransaction(reserve('reserve'), { ...dinner, amount: 1_000_000 }, 'e1');
+    expect(topUpNeeds(data)).toMatchObject([{ payer: { id: 'dp' }, short: 1_000_000, reserve: true }]);
+    data = move(data, 'c', 'dp', 400_000);
+    expect(topUpNeeds(data)[0].short).toBe(600_000);
+    data = move(data, 'c', 'dp', 600_000);
+    expect(topUpNeeds(data)).toEqual([]);
+  });
+
+  it('keeps it right after paying the card, and saves what goes in beyond the card', () => {
+    let data = addTransaction(reserve('reserve'), { ...dinner, amount: 1_000_000 }, 'e1');
+    const after = spend(data);
+    data = move(data, 'c', 'dp', 1_000_000);
+    data = move(data, 'dp', 'vib', 1_000_000);
+    expect(spend(data)).toBe(after);
+    data = move(data, 'c', 'dp', 2_000_000);
+    expect(spend(data)).toBe(after - 2_000_000);
+    expect(netSaved(data, data.transactions)).toBe(2_000_000);
+    expect(topUpNeeds(data)).toEqual([]);
+  });
+
+  it('paying the card from the savings is still spending', () => {
+    let data = addTransaction(reserve('reserve'), { ...dinner, amount: 1_000_000 }, 'e1');
+    const after = spend(data);
+    data = move(data, 'dp', 'vib', 1_000_000);
+    expect(spend(data)).toBe(after);
+    expect(topUpNeeds(data)[0].short).toBe(1_000_000);
   });
 });

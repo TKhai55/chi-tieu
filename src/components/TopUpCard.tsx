@@ -8,7 +8,7 @@ interface Props {
   onTopUp: (need: TopUpNeed) => void;
 }
 
-/** Accounts that pay cards but hold less than the cards owe: money still to move in. */
+/** Accounts that pay cards but hold less than the cards owe (or, for a reserve, card spending not moved in yet). */
 export default function TopUpCard({ needs, onTopUp }: Props) {
   if (needs.length === 0) return null;
   return (
@@ -22,7 +22,9 @@ export default function TopUpCard({ needs, onTopUp }: Props) {
             <IconBadge style={sourceKindIcon(need.payer.kind)} size={34} />
             <div className="breakdown-main">
               <div className="breakdown-top">
-                <span className="plan-label">{need.payer.name} còn thiếu</span>
+                <span className="plan-label">
+                  {need.reserve ? `Chuyển vào ${need.payer.name}` : `${need.payer.name} còn thiếu`}
+                </span>
                 <span className="breakdown-amount text-danger">{formatVND(need.short)}</span>
               </div>
               <div className="plan-status">

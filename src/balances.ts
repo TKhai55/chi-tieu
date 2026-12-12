@@ -2,7 +2,7 @@ import { parseISODate, todayISO } from './dates';
 import { unbilledInstallments } from './installments';
 import { newId } from './id';
 import { addDays, periodOf } from './periods';
-import { baseName, isSpendable } from './sources';
+import { baseName, isCredit, isSpendable } from './sources';
 import { addTransaction } from './transactions';
 import type { AppData, Transaction } from './types';
 
@@ -22,6 +22,69 @@ export function accountBalances(data: AppData): Record<string, number> {
     }
   }
   return balances;
+}
+
+/**
+ * The card money inside an account that pays cards but is not for day-to-day spending
+ * (a reserve that also pays the card). Money moved in from spending accounts while the
+ * cards owe is card money, not saving; card spending paid from it is still spending.
+ */
+export interface CardPot {
+  /** Card money moved in minus card payments made from it (negative: the reserve covered the card). */
+  money: number;
+  /** Card spending not yet covered by money moved in: what to move in from spending accounts. */
+  unfunded: number;
+  /** Per transfer in: the part that was card money (the rest is saving). */
+  funded: Record<string, number>;
+}
+
+const isCardPayer = (data: AppData, accountId: string) =>
+  data.sources.some((s) => !s.archived && isCredit(s.kind) && s.paymentSourceId === accountId);
+
+/** Null for accounts that are for spending or pay no card. */
+export function cardPot(data: AppData, accountId: string): CardPot | null {
+  const account = data.sources.find((s) => s.id === accountId);
+  if (!account || isSpendable(account) || isCredit(account.kind) || account.kind === 'person') return null;
+  if (!isCardPayer(data, accountId)) return null;
+  const cards = new Set(
+    data.sources.filter((s) => isCredit(s.kind) && s.paymentSourceId === accountId).map((s) => s.id),
+  );
+  const spending = (id: string) => {
+    const s = data.sources.find((x) => x.id === id);
+    return !!s && isSpendable(s) && !isCredit(s.kind) && s.kind !== 'person';
+  };
+  // What the cards were charged, less what other accounts paid: this account's to cover.
+  let owed = data.sources.filter((s) => cards.has(s.id)).reduce((sum, s) => sum - s.openingBalance, 0);
+  let movedIn = 0;
+  let paid = 0;
+  const funded: Record<string, number> = {};
+  // By date; on one day, charges before money moved (paying today for today's spending counts).
+  const ordered = data.transactions
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => a.t.date.localeCompare(b.t.date) || Number(a.t.type === 'transfer') - Number(b.t.type === 'transfer') || a.i - b.i);
+  for (const { t } of ordered) {
+    if (cards.has(t.sourceId)) {
+      if (t.type === 'expense' || t.type === 'transfer') owed += t.amount;
+      else owed -= t.amount;
+    }
+    if (t.type !== 'transfer') continue;
+    if (t.toSourceId && cards.has(t.toSourceId)) {
+      if (t.sourceId === accountId) paid += t.amount;
+      else owed -= t.amount;
+    }
+    if (t.toSourceId === accountId && spending(t.sourceId)) {
+      const part = Math.min(t.amount, Math.max(owed - movedIn, 0));
+      movedIn += part;
+      if (part > 0) funded[t.id] = part;
+    }
+  }
+  const balance = accountBalances(data)[accountId] ?? 0;
+  const unbilled = [...cards].reduce((sum, id) => sum + unbilledInstallments(data, id, todayISO()), 0);
+  return {
+    money: Math.min(movedIn - paid, Math.max(balance, 0)),
+    unfunded: Math.max(owed - movedIn - unbilled, 0),
+    funded,
+  };
 }
 
 export interface Totals {
@@ -48,8 +111,10 @@ export function totals(data: AppData, today: string = todayISO()): Totals {
       // Instalment parts not billed yet are owed, but not out of this period's money.
       if (source.kind === 'credit_card' || source.kind === 'paylater') spendable += unbilledInstallments(data, source.id, today);
     }
+    // A reserve that pays cards: card money moved in is still spending money (see cardPot).
+    else if (source.kind !== 'person') spendable += cardPot(data, source.id)?.money ?? 0;
     // What you owe a person is money you cannot spend; what they owe you is not in hand yet.
-    else if (source.kind === 'person') {
+    else {
       spendable += Math.min(balance, 0);
       lentOut += Math.max(balance, 0);
     }
@@ -111,10 +176,17 @@ export function transferLabel(data: AppData, t: Transaction): string {
 /** Money moved aside minus money taken back, over some transactions. */
 export function netSaved(data: AppData, transactions: Transaction[]): number {
   let net = 0;
+  const pots = new Map<string, CardPot | null>();
+  // Money moved into a reserve to pay the card is not saving.
+  const cardPart = (t: Transaction) => {
+    const id = t.toSourceId ?? '';
+    if (!pots.has(id)) pots.set(id, cardPot(data, id));
+    return pots.get(id)?.funded[t.id] ?? 0;
+  };
   for (const t of transactions) {
     if (t.type !== 'transfer') continue;
     const kind = transferKind(data, t);
-    if (kind === 'save') net += t.amount;
+    if (kind === 'save') net += t.amount - cardPart(t);
     else if (kind === 'withdraw') net -= t.amount;
   }
   return net;

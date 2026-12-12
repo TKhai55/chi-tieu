@@ -5,7 +5,7 @@ import { CURRENCIES, eventCurrency, formatRate, lastRate, toVND } from '../curre
 import { accountBalances } from '../balances';
 import { categoriesFor, parentCategoryId } from '../categories';
 import { todayISO } from '../dates';
-import { DEBT_ACTIONS, debtActionOf, people, unrecordedDebt, type DebtAction, type DebtExcess } from '../debts';
+import { DEBT_ACTIONS, debtActionOf, NEW_PERSON_ID, people, unrecordedDebt, type DebtAction, type DebtExcess } from '../debts';
 import { activeEvents } from '../events';
 import { formatVND } from '../format';
 import { categoryIcon, IconBadge, subcategoryIcon } from '../icons';
@@ -19,7 +19,7 @@ import OptionalDate from './OptionalDate';
 import SplitBill, { computeSplit, type SplitResult, type SplitState } from './SplitBill';
 
 /** Stands for a person typed in the form who has no debt book yet. */
-export const NEW_PERSON = '__new_person__';
+export const NEW_PERSON = NEW_PERSON_ID;
 
 export type RepeatKind = 'weekly' | 'monthly' | 'yearly';
 
@@ -162,7 +162,10 @@ export default function TransactionForm({
   const [personId, setPersonId] = useState(
     initialDebt ? (initialOut ? (filled?.toSourceId ?? '') : (filled?.sourceId ?? '')) : '',
   );
-  const [newPersonName, setNewPersonName] = useState('');
+  // A name typed in quick entry for someone without a debt book.
+  const [newPersonName, setNewPersonName] = useState(
+    prefill && 'newPerson' in prefill ? String(prefill.newPerson ?? '') : '',
+  );
   const [ownId, setOwnId] = useState(
     initialDebt ? (initialOut ? (filled?.sourceId ?? '') : (filled?.toSourceId ?? '')) : defaultsFor(data, 'transfer').sourceId,
   );

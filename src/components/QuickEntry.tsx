@@ -5,16 +5,16 @@ import { formatDayHeading, todayISO } from '../dates';
 import { debtMoveLabel } from '../debts';
 import { formatVND } from '../format';
 import { addDays } from '../periods';
-import { parseQuickText } from '../quickText';
-import type { TransactionInput } from '../transactions';
+import { NEW_PERSON_ID } from '../debts';
+import { openNewPerson, parseQuickText, type QuickInput } from '../quickText';
 import type { AppData } from '../types';
 import InfoTip from './InfoTip';
 
 interface Props {
   data: AppData;
-  onRecord: (input: TransactionInput) => void;
+  onRecord: (input: QuickInput) => void;
   /** Open the full form with what was understood. */
-  onEdit: (input: TransactionInput) => void;
+  onEdit: (input: QuickInput) => void;
 }
 
 function dayLabel(date: string, today: string): string {
@@ -30,9 +30,21 @@ export default function QuickEntry({ data, onRecord, onEdit }: Props) {
   const [text, setText] = useState('');
   const today = todayISO();
   const parsed = useMemo(() => parseQuickText(data, text, today), [data, text, today]);
-  const source = parsed && data.sources.find((s) => s.id === parsed.sourceId);
-  const debtLabel = parsed && debtMoveLabel(data, parsed);
-  const own = parsed && data.sources.find((s) => s.id === (debtLabel && source?.kind === 'person' ? parsed.toSourceId : parsed.sourceId));
+  // Someone new is shown as if their debt book were already open.
+  const view = useMemo(() => {
+    if (!parsed) return null;
+    try {
+      return openNewPerson(data, parsed, NEW_PERSON_ID);
+    } catch {
+      return { data, input: parsed };
+    }
+  }, [data, parsed]);
+  const source = view && view.data.sources.find((s) => s.id === view.input.sourceId);
+  const debtLabel = view && debtMoveLabel(view.data, view.input);
+  const own =
+    view &&
+    view.data.sources.find((s) => s.id === (debtLabel && source?.kind === 'person' ? view.input.toSourceId : view.input.sourceId));
+  const fresh = parsed?.newPerson ? ' · sổ nợ mới' : '';
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -64,8 +76,8 @@ export default function QuickEntry({ data, onRecord, onEdit }: Props) {
                 <span>
                   <strong>
                     {debtLabel} {formatVND(parsed.amount)}
-                  </strong>{' '}
-                  · {source?.kind === 'person' ? 'vào' : 'từ'} {own?.name} · {dayLabel(parsed.date, today)}
+                  </strong>
+                  {fresh} · {source?.kind === 'person' ? 'vào' : 'từ'} {own?.name} · {dayLabel(parsed.date, today)}
                 </span>
               ) : (
                 <span>
@@ -73,7 +85,7 @@ export default function QuickEntry({ data, onRecord, onEdit }: Props) {
                     {parsed.type === 'income' ? 'Thu' : 'Chi'} {formatVND(parsed.amount)}
                   </strong>{' '}
                   · {categoryLabel(data, parsed.categoryId)} ·{' '}
-                  {source?.kind === 'person' ? `${source.name} trả hộ` : source?.name} · {dayLabel(parsed.date, today)}
+                  {source?.kind === 'person' ? `${source.name} trả hộ${fresh}` : source?.name} · {dayLabel(parsed.date, today)}
                 </span>
               )}
               <button type="button" className="link-button" onClick={() => onEdit(parsed)}>
@@ -86,8 +98,8 @@ export default function QuickEntry({ data, onRecord, onEdit }: Props) {
               <InfoTip>
                 Gõ tên khoản, số tiền, tài khoản (momo, vcb, tiền mặt…), thêm ngày nếu không phải hôm nay ("hôm qua", "thứ
                 2 tuần trước", "ngày 5", "3 ngày trước", 05/12), dấu + cho khoản thu. Cũng dán được tin nhắn biến động số dư của ngân hàng. App nhớ cách bạn ghi các
-                khoản trước để đoán danh mục. Với người trong sổ nợ: "trả hộ Nam 50k", "cho Nam vay 2tr", "Nam trả hộ cơm
-                50k", "vay Nam 2tr".
+                khoản trước để đoán danh mục. Vay mượn: "trả hộ Nam 50k", "cho Nam vay 2tr", "Nam trả hộ cơm 50k", "mượn
+                Nam 2tr"; người chưa có sổ nợ thì app mở sổ mới.
               </InfoTip>
             </span>
           )}
