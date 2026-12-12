@@ -179,7 +179,11 @@ export function transferLabel(data: AppData, t: Transaction): string {
   }
 }
 
-/** Money moved aside minus money taken back, over some transactions. */
+/**
+ * Money moved aside minus money taken back, over some transactions. Income paid straight into
+ * an account that is not for spending (salary into a reserve) counts as put aside, so moving
+ * part of it on to spend is not "taking savings back".
+ */
 export function netSaved(data: AppData, transactions: Transaction[]): number {
   let net = 0;
   const pots = new Map<string, CardPot | null>();
@@ -188,7 +192,12 @@ export function netSaved(data: AppData, transactions: Transaction[]): number {
     if (!pots.has(reserveId)) pots.set(reserveId, cardPot(data, reserveId));
     return pots.get(reserveId)?.cardPart[t.id] ?? 0;
   };
+  const aside = (id: string) => {
+    const s = data.sources.find((x) => x.id === id);
+    return !!s && !isSpendable(s) && !isCredit(s.kind) && s.kind !== 'person';
+  };
   for (const t of transactions) {
+    if (t.type === 'income' && aside(t.sourceId)) net += t.amount;
     if (t.type !== 'transfer') continue;
     const kind = transferKind(data, t);
     if (kind === 'save') net += t.amount - cardPart(t, t.toSourceId ?? '');

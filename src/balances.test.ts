@@ -211,6 +211,12 @@ describe('spending vs set-aside money', () => {
     expect(netSaved(data, data.transactions)).toBe(0);
   });
 
+  it('counts salary paid into a reserve as put aside, so moving it on to spend is not taking back', () => {
+    let data = addTransaction(withReserve(), { ...base, type: 'income', amount: 17_000_000, categoryId: 'salary', sourceId: 'reserve' });
+    data = addTransaction(data, { ...base, type: 'transfer', amount: 14_000_000, categoryId: '', sourceId: 'reserve', toSourceId: 'bank' });
+    expect(netSaved(data, data.transactions)).toBe(3_000_000);
+  });
+
   it('sums accounts that are one real account split in two', () => {
     expect(groupedBalances(withReserve())).toEqual([
       { name: 'Ngân hàng', total: 10_000_000, count: 2 },
