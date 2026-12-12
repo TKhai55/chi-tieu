@@ -34,8 +34,8 @@ export interface CardPot {
   money: number;
   /** Card spending not yet covered by money moved in: what to move in from spending accounts. */
   unfunded: number;
-  /** Per transfer in: the part that was card money (the rest is saving). */
-  funded: Record<string, number>;
+  /** Per transfer in or out: the part that was card money (the rest is saving / taking savings back). */
+  cardPart: Record<string, number>;
 }
 
 const isCardPayer = (data: AppData, accountId: string) =>
@@ -57,7 +57,7 @@ export function cardPot(data: AppData, accountId: string): CardPot | null {
   let owed = data.sources.filter((s) => cards.has(s.id)).reduce((sum, s) => sum - s.openingBalance, 0);
   let movedIn = 0;
   let paid = 0;
-  const funded: Record<string, number> = {};
+  const cardPart: Record<string, number> = {};
   // By date; on one day, charges before money moved (paying today for today's spending counts).
   const ordered = data.transactions
     .map((t, i) => ({ t, i }))
@@ -75,7 +75,13 @@ export function cardPot(data: AppData, accountId: string): CardPot | null {
     if (t.toSourceId === accountId && spending(t.sourceId)) {
       const part = Math.min(t.amount, Math.max(owed - movedIn, 0));
       movedIn += part;
-      if (part > 0) funded[t.id] = part;
+      if (part > 0) cardPart[t.id] = part;
+    }
+    // Moved back out to spend: the card money not used yet goes first (it was never saving).
+    if (t.sourceId === accountId && t.toSourceId && spending(t.toSourceId)) {
+      const part = Math.min(t.amount, Math.max(movedIn - paid, 0));
+      movedIn -= part;
+      if (part > 0) cardPart[t.id] = part;
     }
   }
   const balance = accountBalances(data)[accountId] ?? 0;
@@ -83,7 +89,7 @@ export function cardPot(data: AppData, accountId: string): CardPot | null {
   return {
     money: Math.min(movedIn - paid, Math.max(balance, 0)),
     unfunded: Math.max(owed - movedIn - unbilled, 0),
-    funded,
+    cardPart,
   };
 }
 
@@ -177,17 +183,16 @@ export function transferLabel(data: AppData, t: Transaction): string {
 export function netSaved(data: AppData, transactions: Transaction[]): number {
   let net = 0;
   const pots = new Map<string, CardPot | null>();
-  // Money moved into a reserve to pay the card is not saving.
-  const cardPart = (t: Transaction) => {
-    const id = t.toSourceId ?? '';
-    if (!pots.has(id)) pots.set(id, cardPot(data, id));
-    return pots.get(id)?.funded[t.id] ?? 0;
+  // Card money moved into a reserve that pays the card, or back out of it, is not saving.
+  const cardPart = (t: Transaction, reserveId: string) => {
+    if (!pots.has(reserveId)) pots.set(reserveId, cardPot(data, reserveId));
+    return pots.get(reserveId)?.cardPart[t.id] ?? 0;
   };
   for (const t of transactions) {
     if (t.type !== 'transfer') continue;
     const kind = transferKind(data, t);
-    if (kind === 'save') net += t.amount - cardPart(t);
-    else if (kind === 'withdraw') net -= t.amount;
+    if (kind === 'save') net += t.amount - cardPart(t, t.toSourceId ?? '');
+    else if (kind === 'withdraw') net -= t.amount - cardPart(t, t.sourceId);
   }
   return net;
 }

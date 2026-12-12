@@ -250,6 +250,16 @@ describe('a reserve that also pays the card', () => {
     expect(topUpNeeds(data)).toEqual([]);
   });
 
+  it('money moved in and straight back out is not card money', () => {
+    let data = addTransaction(reserve('reserve'), { ...dinner, amount: 1_000_000 }, 'e1');
+    const after = spend(data);
+    data = move(data, 'c', 'dp', 200_000);
+    data = move(data, 'dp', 'c', 500_000);
+    expect(spend(data)).toBe(after + 300_000);
+    expect(topUpNeeds(data)[0].short).toBe(1_000_000);
+    expect(netSaved(data, data.transactions)).toBe(-300_000);
+  });
+
   it('paying the card from the savings is still spending', () => {
     let data = addTransaction(reserve('reserve'), { ...dinner, amount: 1_000_000 }, 'e1');
     const after = spend(data);
