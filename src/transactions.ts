@@ -4,7 +4,7 @@ import { isCurrency, toVND } from './currency';
 import { parseISODate } from './dates';
 import { ValidationError } from './errors';
 import { newId } from './id';
-import { cardPayMode } from './sources';
+import { cardPayMode, cardReserve } from './sources';
 import type { AppData, Transaction, TransactionType } from './types';
 
 export type TransactionInput = Omit<Transaction, 'id'>;
@@ -47,11 +47,14 @@ function validate(data: AppData, raw: TransactionInput, previous?: Transaction):
   if (!usable(input.sourceId, previous?.sourceId)) {
     throw new ValidationError('Hãy chọn tài khoản.');
   }
-  const { toSourceId: _ignored, eventId, installment, ...rest } = input;
+  const { toSourceId: _ignored, eventId, installment, fromReserve, ...rest } = input;
   // Only keep a link to an event that exists.
   const event = eventId ? data.events.find((e) => e.id === eventId) : undefined;
+  // Paid out of a reserve's savings: only card spending whose card is paid from a reserve, not instalments.
+  const reserve = fromReserve && input.type === 'expense' && !installment && cardReserve(data, input.sourceId) !== null;
   return {
     ...rest,
+    ...(reserve ? { fromReserve: true } : {}),
     ...(event ? { eventId: event.id } : {}),
     ...(installment ? { installment: validInstallment(data, input) } : {}),
     note: input.note.trim(),

@@ -8,7 +8,7 @@ import { filterTransactions } from './filters';
 import { expectedPayday, type Payday } from './payday';
 import { openOccurrences, type Occurrence } from './recurring';
 import { addDays, daysBetween, periodOf, shiftKey, type Period } from './periods';
-import { isSpendable } from './sources';
+import { cardReserve, isSpendable } from './sources';
 import type { AppData, BudgetSettings, Transaction } from './types';
 
 // ---------- Totals ----------
@@ -350,6 +350,8 @@ export type DailyExclusion = 'planned' | 'fixed' | 'recurring' | 'off_budget' | 
 export function dailyExclusion(data: AppData, t: Transaction): DailyExclusion | null {
   if (t.type !== 'expense') return null;
   if (t.writeOff) return 'write_off';
+  // Card spending paid out of a reserve's savings, not out of spending money.
+  if (t.fromReserve && cardReserve(data, t.sourceId)) return 'reserve';
   // Paid part by part on the card's statements, not out of one day's money.
   if (t.installment && t.installment.months > 1) return 'installment';
   if (data.budget.mode === 'balance') {

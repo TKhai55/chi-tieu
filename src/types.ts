@@ -25,6 +25,8 @@ export interface Transaction {
   feeFor?: string;
   /** The trip / event this spending belongs to. */
   eventId?: string;
+  /** A card purchase paid out of the savings in the account that pays the card (nothing to move in for it). */
+  fromReserve?: boolean;
   /** A debt let go (no money moved): kept out of day-to-day spending. */
   writeOff?: boolean;
   /** A card purchase converted to monthly instalments, billed one part per statement. */

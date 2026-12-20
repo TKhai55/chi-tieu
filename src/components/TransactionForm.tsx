@@ -9,7 +9,7 @@ import { DEBT_ACTIONS, debtActionOf, NEW_PERSON_ID, people, unrecordedDebt, type
 import { activeEvents } from '../events';
 import { formatVND } from '../format';
 import { categoryIcon, IconBadge, subcategoryIcon } from '../icons';
-import { activeSources } from '../sources';
+import { activeSources, cardReserve } from '../sources';
 import { lastUsed, type TransactionInput } from '../transactions';
 import type { AppData, Source, Transaction, TransactionType } from '../types';
 import AmountInput from './AmountInput';
@@ -156,6 +156,8 @@ export default function TransactionForm({
   const [instMonths, setInstMonths] = useState(editing?.installment?.months ?? 12);
   const [instFeeText, setInstFeeText] = useState(editing?.installment?.feePerMonth ? String(editing.installment.feePerMonth) : '');
   const [moreOpen, setMoreOpen] = useState(false);
+  // Card spending paid out of the savings in the reserve that pays the card.
+  const [fromReserve, setFromReserve] = useState(!!filled?.fromReserve);
 
   // Lending / borrowing: the person and your own account on the other side.
   const [debtAction, setDebtAction] = useState<DebtAction>(initialDebt ?? 'lend');
@@ -233,6 +235,7 @@ export default function TransactionForm({
   const cardSource = data.sources.find((s) => s.id === sourceId);
   const canInstall =
     kind === 'expense' && !splitOn && !!cardSource && (cardSource.kind === 'credit_card' || cardSource.kind === 'paylater');
+  const reserve = kind === 'expense' && !(canInstall && instOn) ? cardReserve(data, sourceId) : null;
   const instFee = /^0*$/.test(instFeeText) ? 0 : (amountFromExpression(instFeeText) ?? 0);
   const moreSummary = [
     showEvent && eventId ? eventOptions.find((e) => e.id === eventId)?.name : '',
@@ -294,6 +297,7 @@ export default function TransactionForm({
         ...(type === 'transfer' ? { toSourceId } : {}),
         note,
         ...(type === 'expense' && eventId ? { eventId } : {}),
+        ...(reserve && fromReserve ? { fromReserve: true } : {}),
         ...(canInstall && instOn ? { installment: { months: instMonths, feePerMonth: instFee } } : {}),
         ...(foreignOn ? { foreign: { currency, amount: foreignAmount ?? 0, rate: rate ?? 0 } } : {}),
       },
@@ -514,6 +518,16 @@ export default function TransactionForm({
                 />
               )}
               {paidByPerson && <p className="muted debt-hint">Khoản chi vẫn tính vào danh mục; sổ nợ ghi bạn nợ người đó.</p>}
+              {reserve && (
+                <label className="checkbox small">
+                  <input type="checkbox" checked={fromReserve} onChange={(e) => setFromReserve(e.target.checked)} />
+                  Lấy tiền dự phòng trong {reserve.name} trả
+                  <InfoTip>
+                    Khoản này trả bằng tiền để dành sẵn trong {reserve.name}: không trừ vào tiền tiêu tuần này và không
+                    cần chuyển tiền vào {reserve.name} để trả thẻ. Vẫn tính trong tổng chi.
+                  </InfoTip>
+                </label>
+              )}
             </>
           ) : (
             <SourceSelect label="Vào tài khoản" value={sourceId} sources={sources} onChange={setSourceId} />

@@ -685,6 +685,11 @@ button.block {
   padding: 5px 14px;
 }
 
+.top-up-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .editor-row-head .sub-name {
   display: flex;
   align-items: center;

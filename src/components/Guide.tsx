@@ -171,6 +171,10 @@ export default function Guide({ focus }: { focus?: GuideTopic }) {
               Trả thẻ từ tài khoản dự phòng: app vẫn nhắc chuyển số đã quẹt vào đó, dù dự phòng đủ tiền. Tiền chuyển vào để
               trả thẻ không tính là tiết kiệm và không trừ Có thể chi lần nữa.
             </li>
+            <li>
+              Muốn lấy luôn tiền dự phòng trả khoản quẹt thẻ: bấm "Lấy từ dự phòng" trên lời nhắc, hoặc tick "Lấy tiền dự
+              phòng … trả" khi ghi khoản chi. Khoản đó không trừ tiền tiêu và tính là rút từ dự phòng.
+            </li>
             <li>Gần hạn: nhắc trả thẻ; hoặc vào thẻ → Trả thẻ bất cứ lúc nào.</li>
           </ul>
           <Shot name="card" alt="Thẻ tín dụng: đã dùng, hạn mức, sao kê và hạn thanh toán" />

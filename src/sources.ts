@@ -63,6 +63,18 @@ export function isCredit(kind: SourceKind): boolean {
   return kind === 'credit_card' || kind === 'paylater';
 }
 
+/**
+ * The account that pays a card when it is not for spending (a reserve that also pays the card),
+ * else null: card spending can then be paid out of its savings.
+ */
+export function cardReserve(data: AppData, cardId: string): Source | null {
+  const card = data.sources.find((s) => s.id === cardId);
+  if (!card || !isCredit(card.kind) || !card.paymentSourceId) return null;
+  const payer = data.sources.find((s) => s.id === card.paymentSourceId);
+  if (!payer || payer.archived || isSpendable(payer) || isCredit(payer.kind) || payer.kind === 'person') return null;
+  return payer;
+}
+
 export function activeSources(data: AppData): Source[] {
   return data.sources.filter((s) => !s.archived);
 }

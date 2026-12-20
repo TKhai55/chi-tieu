@@ -8,7 +8,7 @@ import {
 } from '../categories';
 import { formatDayHeading, todayISO } from '../dates';
 import { ValidationError } from '../errors';
-import { accountBalances, cardPot, transferLabel } from '../balances';
+import { accountBalances, cardPot, coverFromReserve, transferLabel } from '../balances';
 import { isCredit, isPerson, isSpendable } from '../sources';
 import { paymentShortfall, topUpNeeds } from '../credit';
 import { balancePlan, dailyExclusion, dayLimits, newlyCrossed, type DailyExclusion } from '../budget';
@@ -508,6 +508,21 @@ export default function TransactionsPage({ data, onChange, prefill, onPrefillUse
 
           <TopUpCard
             needs={topUps}
+            onCover={({ payer, cards }) => {
+              const covered = coverFromReserve(data, payer.id);
+              if (covered.ids.length === 0) return;
+              const ids = new Set(covered.ids);
+              onChange((current) => coverFromReserve(current, payer.id).data);
+              toast({
+                text: `Đã ghi ${formatVND(covered.amount)} quẹt ${cards.map((c) => c.name).join(', ')} là trả bằng tiền dự phòng trong ${payer.name}`,
+                actionLabel: 'Hoàn tác',
+                onAction: () =>
+                  onChange((current) => ({
+                    ...current,
+                    transactions: current.transactions.map((t) => (ids.has(t.id) ? { ...t, fromReserve: undefined } : t)),
+                  })),
+              });
+            }}
             onTopUp={({ payer, cards, short, from }) => {
               // Last account used to fill this one, else the fullest other spending account.
               const balances = accountBalances(data);

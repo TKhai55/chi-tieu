@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { accountBalances, adjustBalance, netSaved, realBalance, totals, transferLabel } from './balances';
+import { accountBalances, adjustBalance, coverFromReserve, netSaved, realBalance, totals, transferLabel } from './balances';
+import { dailyExclusion } from './budget';
 import { cardUsage, heldForCards, markCardTransfersDone, paymentShortfall, topUpNeeds } from './credit';
 import { addSource, updateSource } from './sources';
 import { createDefaultData } from './storage';
@@ -258,6 +259,66 @@ describe('a reserve that also pays the card', () => {
     expect(spend(data)).toBe(after + 300_000);
     expect(topUpNeeds(data)[0].short).toBe(1_000_000);
     expect(netSaved(data, data.transactions)).toBe(-300_000);
+  });
+
+  it('card debt at the start is covered by what the reserve held at the start', () => {
+    // The reserve opens holding (almost) what the card already owed.
+    let data = addSource(createDefaultData(), { name: 'Bank', kind: 'bank', openingBalance: 10_000_000 }, 'c');
+    data = addSource(data, { name: 'Trả thẻ', kind: 'bank', openingBalance: 2_024_000, spendable: false }, 'dp');
+    data = addSource(
+      data,
+      { name: 'VIB', kind: 'credit_card', openingBalance: -2_027_000, paymentSourceId: 'dp', cardPayMode: 'reserve' },
+      'vib',
+    );
+    const start = spend(data);
+    expect(start).toBe(10_000_000 - 3_000);
+    expect(topUpNeeds(data)).toMatchObject([{ short: 3_000 }]);
+    data = move(data, 'c', 'dp', 3_000);
+    data = addTransaction(data, { ...dinner, amount: 500_000 }, 'e1');
+    data = move(data, 'c', 'dp', 500_000);
+    expect(topUpNeeds(data)).toEqual([]);
+    // Paying the card off leaves nothing to move in and the spending money as it was.
+    data = move(data, 'dp', 'vib', 2_527_000);
+    expect(accountBalances(data)).toMatchObject({ dp: 0, vib: 0 });
+    expect(topUpNeeds(data)).toEqual([]);
+    expect(spend(data)).toBe(start - 500_000);
+    expect(netSaved(data, data.transactions)).toBe(0);
+  });
+
+  it('card spending paid out of the savings: no spending money used, nothing to move in', () => {
+    for (const mode of ['reserve', 'auto'] as const) {
+      const start = spend(reserve(mode));
+      let data = addTransaction(reserve(mode), { ...dinner, amount: 1_000_000, fromReserve: true }, 'e1');
+      expect(data.transactions.find((t) => t.id === 'e1')?.fromReserve).toBe(true);
+      expect(spend(data)).toBe(start);
+      expect(topUpNeeds(data)).toEqual([]);
+      expect(netSaved(data, data.transactions)).toBe(-1_000_000);
+      expect(dailyExclusion(data, data.transactions.find((t) => t.id === 'e1')!)).toBe('reserve');
+      if (mode === 'reserve') data = move(data, 'dp', 'vib', 1_000_000);
+      expect(spend(data)).toBe(start);
+      expect(totals(data).setAside).toBe(19_000_000);
+      expect(topUpNeeds(data)).toEqual([]);
+    }
+  });
+
+  it('"Lấy từ dự phòng" marks the card spending not moved in yet', () => {
+    let data = addTransaction(reserve('reserve'), { ...dinner, amount: 300_000 }, 'e1');
+    data = move(data, 'c', 'dp', 300_000);
+    data = addTransaction(data, { ...dinner, amount: 700_000, date: '2026-12-02' }, 'e2');
+    const start = spend(data);
+    const covered = coverFromReserve(data, 'dp');
+    expect(covered).toMatchObject({ ids: ['e2'], amount: 700_000 });
+    expect(topUpNeeds(covered.data)).toEqual([]);
+    expect(spend(covered.data)).toBe(start + 700_000);
+    expect(coverFromReserve(covered.data, 'dp').ids).toEqual([]);
+  });
+
+  it('keeps the mark only for card spending paid from a reserve', () => {
+    // MoMo is for spending: nothing to take out of savings.
+    let data = addTransaction(setup('reserve'), { ...dinner, fromReserve: true }, 'e1');
+    expect(data.transactions[0].fromReserve).toBeUndefined();
+    data = addTransaction(reserve('reserve'), { ...dinner, sourceId: 'c', fromReserve: true }, 'e2');
+    expect(data.transactions.find((t) => t.id === 'e2')?.fromReserve).toBeUndefined();
   });
 
   it('paying the card from the savings is still spending', () => {

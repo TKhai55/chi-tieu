@@ -2,7 +2,7 @@ import { parseISODate, todayISO } from './dates';
 import { unbilledInstallments } from './installments';
 import { newId } from './id';
 import { addDays, periodOf } from './periods';
-import { baseName, isCredit, isSpendable } from './sources';
+import { baseName, cardReserve, isCredit, isSpendable } from './sources';
 import { addTransaction } from './transactions';
 import type { AppData, Transaction } from './types';
 
@@ -55,7 +55,8 @@ export function cardPot(data: AppData, accountId: string): CardPot | null {
   };
   // What the cards were charged, less what other accounts paid: this account's to cover.
   let owed = data.sources.filter((s) => cards.has(s.id)).reduce((sum, s) => sum - s.openingBalance, 0);
-  let movedIn = 0;
+  // What the cards owed at the start was already set aside in this account's opening balance.
+  let movedIn = Math.max(Math.min(owed, account.openingBalance), 0);
   let paid = 0;
   const cardPart: Record<string, number> = {};
   // By date; on one day, charges before money moved (paying today for today's spending counts).
@@ -66,6 +67,8 @@ export function cardPot(data: AppData, accountId: string): CardPot | null {
     if (cards.has(t.sourceId)) {
       if (t.type === 'expense' || t.type === 'transfer') owed += t.amount;
       else owed -= t.amount;
+      // Paid out of this account's savings: the card money is already here.
+      if (t.type === 'expense' && t.fromReserve) movedIn += t.amount;
     }
     if (t.type !== 'transfer') continue;
     if (t.toSourceId && cards.has(t.toSourceId)) {
@@ -198,12 +201,44 @@ export function netSaved(data: AppData, transactions: Transaction[]): number {
   };
   for (const t of transactions) {
     if (t.type === 'income' && aside(t.sourceId)) net += t.amount;
+    // Card spending paid out of a reserve's savings takes that much back out of savings.
+    if (t.type === 'expense' && t.fromReserve && cardReserve(data, t.sourceId)) net -= t.amount;
     if (t.type !== 'transfer') continue;
     const kind = transferKind(data, t);
     if (kind === 'save') net += t.amount - cardPart(t, t.toSourceId ?? '');
     else if (kind === 'withdraw') net -= t.amount - cardPart(t, t.sourceId);
   }
   return net;
+}
+
+/**
+ * Marks the latest card spending not moved in yet as paid out of the reserve's savings, so
+ * nothing more needs moving in. Returns the ids marked and their total.
+ */
+export function coverFromReserve(data: AppData, reserveId: string): { data: AppData; ids: string[]; amount: number } {
+  let left = cardPot(data, reserveId)?.unfunded ?? 0;
+  const ids: string[] = [];
+  let amount = 0;
+  const candidates = data.transactions
+    .map((t, i) => ({ t, i }))
+    .filter(
+      ({ t }) =>
+        t.type === 'expense' && !t.fromReserve && !(t.installment && t.installment.months > 1) &&
+        cardReserve(data, t.sourceId)?.id === reserveId,
+    )
+    .sort((a, b) => b.t.date.localeCompare(a.t.date) || b.i - a.i);
+  for (const { t } of candidates) {
+    if (left <= 0) break;
+    ids.push(t.id);
+    amount += t.amount;
+    left -= t.amount;
+  }
+  const marked = new Set(ids);
+  return {
+    data: { ...data, transactions: data.transactions.map((t) => (marked.has(t.id) ? { ...t, fromReserve: true } : t)) },
+    ids,
+    amount,
+  };
 }
 
 /** Automatic card payments recorded but not yet made, leaving / entering an account. */
